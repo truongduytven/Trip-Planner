@@ -240,7 +240,7 @@ export default function Detail({ t, p, shared }: { t: Trip; p: Planner; shared: 
                 className="btn ghost"
                 disabled={disabled}
                 onClick={async () => {
-                  if (await p.save({ ...t, archived: !t.archived })) close()
+                  if (await p.archive(t)) close()
                 }}
               >
                 <Archive />
@@ -268,8 +268,8 @@ export default function Detail({ t, p, shared }: { t: Trip; p: Planner; shared: 
           <Modal title="Chia sẻ lịch trình" close={close}>
             <div className="stack">
               <p>
-                Ai có liên kết đều xem được lịch trình và địa điểm. Ghi chú riêng, checklist và chi phí
-                chỉ hiển thị với bạn.
+                Liên kết này chỉ hiện lịch trình và địa điểm. Ai vào trang chính đều có thể xem ghi chú,
+                checklist, chi phí và chỉnh sửa hoặc xóa chuyến.
               </p>
               {link && (
                 <>

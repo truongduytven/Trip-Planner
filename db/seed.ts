@@ -1,17 +1,13 @@
-import { transaction, pool, newGuest, save, hash, token } from '../lib/db'
+import { transaction, pool, createTrip } from '../lib/db'
 import { demo, tripSchema } from '../lib/trip'
-const secret = token()
-transaction(async (c) => {
-  const owner = await newGuest(c, token())
-  const id = await save(c, owner, tripSchema.parse(demo()))
-  await c.query('INSERT INTO seed_claims VALUES ($1,$2)', [hash(secret), id])
-})
-  .then(() =>
+
+transaction((c) => createTrip(c, tripSchema.parse(demo())))
+  .then((id) =>
     console.log(
-      'Mở một lần để nhận chuyến mẫu: ' +
+      'Chuyến mẫu đã có trong danh sách chung tại ' +
         (process.env.APP_URL || 'http://localhost:3000') +
-        '/#claim/' +
-        secret,
+        '/#trip/' +
+        id,
     ),
   )
   .catch(() => {

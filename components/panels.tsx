@@ -42,8 +42,7 @@ export function Checklist({ t, p }: PanelProps) {
               disabled={disabled}
               className="icon"
               onClick={() => {
-                if (confirm('Xóa nhóm và các mục bên trong?'))
-                  void p.save({ ...t, groups: t.groups.filter((v) => v !== g) })
+                if (confirm('Xóa nhóm và các mục bên trong?')) void p.deleteGroup(t, g.id)
               }}
             >
               <Trash2 />
@@ -64,14 +63,7 @@ export function Checklist({ t, p }: PanelProps) {
                 className="icon"
                 aria-label="Xóa mục"
                 disabled={disabled}
-                onClick={() =>
-                  p.save({
-                    ...t,
-                    groups: t.groups.map((v) =>
-                      v === g ? { ...v, items: v.items.filter((it) => it !== item) } : v,
-                    ),
-                  })
-                }
+                onClick={() => void p.deleteItem(t, item.id)}
               >
                 <Trash2 />
               </button>
@@ -91,13 +83,7 @@ export function Checklist({ t, p }: PanelProps) {
               e.preventDefault()
               const title = String(new FormData(e.currentTarget).get('title')).trim()
               if (!title) return
-              const item = { id: crypto.randomUUID(), title }
-              const groups = group
-                ? t.groups.map((g) =>
-                    g.id === group ? { ...g, items: [...g.items, { ...item, done: false }] } : g,
-                  )
-                : [...t.groups, { ...item, items: [] }]
-              if (await p.save({ ...t, groups })) close()
+              if (await (group ? p.addItem(t, group, title) : p.addGroup(t, title))) close()
             }}
           >
             <label>
@@ -176,7 +162,7 @@ export function Costs({ t, p }: PanelProps) {
           className="row mt-4"
           onSubmit={(e) => {
             e.preventDefault()
-            void p.save({ ...t, budget: Number(new FormData(e.currentTarget).get('amount')) })
+            void p.setBudget(t, Number(new FormData(e.currentTarget).get('amount')))
           }}
         >
           <input
@@ -247,8 +233,7 @@ export function Costs({ t, p }: PanelProps) {
               disabled={disabled}
               aria-label="Xóa khoản chi"
               onClick={() => {
-                if (confirm('Xóa khoản này?'))
-                  void p.save({ ...t, expenses: t.expenses.filter((v) => v !== e) })
+                if (confirm('Xóa khoản này?')) void p.deleteExpense(t, e.id)
               }}
             >
               <Trash2 />
@@ -262,10 +247,7 @@ export function Costs({ t, p }: PanelProps) {
             className="stack"
             onSubmit={async (e) => {
               e.preventDefault()
-              if (
-                await p.save({ ...t, expenses: [...t.expenses.filter((v) => v.id !== line.id), line] })
-              )
-                close()
+              if (await p.saveExpense(t, line)) close()
             }}
           >
             <SelectField

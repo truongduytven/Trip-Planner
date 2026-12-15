@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import type { Plan, Trip, TripSummary } from './trip'
+import type { Activity, Header, Plan, Trip, TripSummary } from './trip'
 import {
   apply,
   nextBatch,
@@ -216,14 +216,9 @@ export function usePlanner() {
     apply(copy, op)
     setDetail(copy)
     if (!savedIds.includes(t.id)) {
-      setBusy(true)
-      void enqueue(async () => {
-        const next = await api('/' + t.id + '/sync', 'POST', [op])
-        setDetail(next)
-        setError('')
+      void update(t, '/checklist/items/' + itemId, 'PATCH', { done }).then((saved) => {
+        if (!saved) setDetail(t)
       })
-        .catch(() => setDetail(t))
-        .finally(() => setBusy(false))
       return
     }
     void enqueue(async () => {
@@ -234,7 +229,7 @@ export function usePlanner() {
       () => setDetail(t),
     )
   }
-  async function write(path: string, method: string, data?: unknown) {
+  async function write(job: () => Promise<void>) {
     if (!navigator.onLine) {
       setError('Thao tác này cần kết nối mạng.')
       return false
@@ -242,27 +237,8 @@ export function usePlanner() {
     setBusy(true)
     setError('')
     try {
-      await enqueue(async () => {
-        const id = path.split('/')[1]
-        if (id && pending) await flush(id)
-        const result = await api(path, method, data)
-        if (method === 'DELETE' && !path.endsWith('/share')) {
-          await removeCopy(id)
-          location.hash = ''
-        } else if (!path) {
-          location.hash = 'trip/' + result.id
-        } else {
-          setDetail(result)
-          if (savedIds.includes(id)) {
-            try {
-              await updateCopy(result)
-            } catch {
-              setError('Đã lưu trên máy chủ nhưng chưa cập nhật được bản ngoại tuyến.')
-            }
-          }
-        }
-        setToast(method === 'DELETE' ? 'Đã cập nhật' : 'Đã lưu thành công')
-      })
+      await enqueue(job)
+      setToast('Đã lưu thành công')
       return true
     } catch {
       return false
@@ -270,21 +246,44 @@ export function usePlanner() {
       setBusy(false)
     }
   }
-  async function saveSchedule(t: Trip, days: Trip['days']) {
+
+  function update(t: Trip, path: string, method: 'POST' | 'PATCH' | 'DELETE', data: object = {}) {
+    return write(async () => {
+      if (pending) await flush(t.id)
+      const changes = await api<Partial<Trip>>('/' + t.id + path, method, {
+        revision: t.revision,
+        ...data,
+      })
+      const next = { ...t, ...changes }
+      setDetail(next)
+      if (savedIds.includes(t.id)) {
+        try {
+          await updateCopy(next)
+        } catch {
+          setError('Đã lưu trên máy chủ nhưng chưa cập nhật được bản ngoại tuyến.')
+        }
+      }
+    })
+  }
+
+  async function move(t: Trip, days: Trip['days'], activityId: string, target: number) {
     setPendingSchedule({ id: t.id, days })
+    const day = days[target]
+    const index = day.items.findIndex((a) => a.id === activityId)
     try {
-      return await write('/' + t.id, 'PUT', { ...t, days })
+      return await update(t, '/activities/move', 'PATCH', { activityId, day: day.date, index })
     } finally {
       setPendingSchedule(undefined)
     }
   }
+
   return {
     trips,
     detail:
       detail && pendingSchedule?.id === detail.id ? { ...detail, days: pendingSchedule.days } : detail,
     savedIds,
     toggleOffline,
-    saveSchedule,
+    move,
     path,
     view,
     offline,
@@ -297,10 +296,43 @@ export function usePlanner() {
     setToast,
     refresh,
     tick,
-    create: (p: Plan) => write('', 'POST', p),
-    save: (t: Trip) => write('/' + t.id, 'PUT', t),
-    remove: (t: Trip) => write('/' + t.id, 'DELETE'),
-    share: (t: Trip) => write('/' + t.id + '/share', t.token ? 'DELETE' : 'POST'),
+    create: (plan: Plan) =>
+      write(async () => {
+        const { id } = await api<{ id: string }>('', 'POST', plan)
+        location.hash = 'trip/' + id
+      }),
+    remove: (t: Trip) =>
+      write(async () => {
+        if (pending) await flush(t.id)
+        await api('/' + t.id, 'DELETE', { revision: t.revision })
+        await removeCopy(t.id)
+        location.hash = ''
+      }),
+    editTrip: (t: Trip, changes: Partial<Header>, resolutions: Record<string, string>) =>
+      update(t, '', 'PATCH', { changes, resolutions }),
+    archive: (t: Trip) => update(t, '/archive', 'PATCH', { archived: !t.archived }),
+    share: (t: Trip) => update(t, '/share', t.token ? 'DELETE' : 'POST'),
+    addActivity: (t: Trip, day: string, index: number, activity: Activity) =>
+      update(t, '/activities', 'POST', { day, index, activity }),
+    editActivity: (t: Trip, id: string, changes: Partial<Omit<Activity, 'id'>>) =>
+      update(t, '/activities/' + id, 'PATCH', { changes }),
+    deleteActivity: (t: Trip, id: string) => update(t, '/activities/' + id, 'DELETE'),
+    shift: (t: Trip, day: string, changes: Pick<Activity, 'id' | 'start'>[]) =>
+      update(t, '/activities/shift', 'PATCH', { day, changes }),
+    addGroup: (t: Trip, title: string) =>
+      update(t, '/checklist/groups', 'POST', { title, groupId: crypto.randomUUID() }),
+    deleteGroup: (t: Trip, id: string) => update(t, '/checklist/groups/' + id, 'DELETE'),
+    addItem: (t: Trip, groupId: string, title: string) =>
+      update(t, '/checklist/items', 'POST', { title, groupId, itemId: crypto.randomUUID() }),
+    deleteItem: (t: Trip, id: string) => update(t, '/checklist/items/' + id, 'DELETE'),
+    setBudget: (t: Trip, budget: number) => update(t, '/budget', 'PATCH', { budget }),
+    saveExpense: (t: Trip, line: Plan['expenses'][number]) => {
+      const { id, ...expense } = line
+      return t.expenses.some((e) => e.id === id)
+        ? update(t, '/expenses/' + id, 'PATCH', { expense })
+        : update(t, '/expenses', 'POST', { expense: line })
+    },
+    deleteExpense: (t: Trip, id: string) => update(t, '/expenses/' + id, 'DELETE'),
   }
 }
 export type Planner = ReturnType<typeof usePlanner>

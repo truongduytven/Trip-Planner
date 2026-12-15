@@ -9,7 +9,7 @@ import {
   FileUp,
   ChevronDown,
   ChevronRight,
-  UserRound,
+  UsersRound,
   Plus,
   Search,
   MapPin,
@@ -91,24 +91,28 @@ function Header({ p }: { p: Planner }) {
             <FileUp />
             <span>Nhập JSON</span>
           </button>
-          <button className="row profile" aria-label="Phiên khách" onClick={() => set(true)}>
+          <button
+            className="row profile"
+            aria-label="Tất cả chuyến đi dùng chung"
+            onClick={() => set(true)}
+          >
             <span>
-              <UserRound />
+              <UsersRound />
             </span>
             <ChevronDown />
           </button>
         </div>
       </div>
       {profile && (
-        <Modal title="Phiên khách" close={() => set(false)}>
+        <Modal title="Tất cả chuyến đi dùng chung" close={() => set(false)}>
           <div className="stack">
             <p>
-              Chuyến đi của bạn gắn với cookie trên trình duyệt này. Xóa cookie hoặc dùng cửa sổ ẩn danh
-              có thể làm mất quyền chỉnh sửa.
+              Mọi người có địa chỉ trang này đều xem, sửa và xóa được tất cả chuyến đi, kể cả ghi chú,
+              checklist và chi phí. Chỉ lưu thông tin bạn muốn chia sẻ.
             </p>
             <p>
-              Mở chuyến đi, chọn “Xuất JSON” để sao lưu. Dùng “Nhập JSON” trên thiết bị khác để tạo bản
-              sao riêng.
+              Khi đổi thiết bị, chỉ cần mở lại cùng địa chỉ web. Chọn “Xuất JSON” để sao lưu. “Nhập JSON”
+              sẽ tạo thêm một chuyến trong danh sách chung.
             </p>
             <p>
               Để xem ngoại tuyến, hãy mở chuyến và chọn “Lưu ngoại tuyến” khi có mạng. Khả năng dẫn đường
@@ -165,8 +169,8 @@ function Home({ p }: { p: Planner }) {
             fetchPriority="high"
           />
           <div className="heroContent">
-            <h1>Hành trình của bạn</h1>
-            <p>Lên kế hoạch cho những chuyến đi đáng nhớ.</p>
+            <h1>Hành trình chung</h1>
+            <p>Mọi người đều có thể xem, sửa và xóa chuyến đi.</p>
             <button className="btn terra" disabled={disabled} onClick={() => set(-1)}>
               <Plus />
               Tạo chuyến đi

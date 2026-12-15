@@ -8,6 +8,23 @@ async function sample(p: Page) {
   return p.url().split('/').at(-1)!
 }
 const headers = { 'X-Trip-Client': '1', 'Content-Type': 'application/json' }
+// The database is shared by all browser contexts. Clean up only trips this test created.
+const created = new Map<Page, Promise<string>[]>()
+test.beforeEach(async ({ page }) => {
+  const ids: Promise<string>[] = []
+  created.set(page, ids)
+  page.on('response', (res) => {
+    if (res.ok() && res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/trips')
+      ids.push(res.json().then((row) => row.id))
+  })
+})
+test.afterEach(async ({ page, request }) => {
+  for (const id of await Promise.all(created.get(page) ?? [])) {
+    await request.delete('/api/trips/' + id, { headers, data: {} })
+  }
+  created.delete(page)
+})
+
 async function fits(p: Page) {
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     p.viewportSize()!.width,
@@ -137,20 +154,16 @@ test('Đà Lạt · xem trước, mở khóa, kéo thả sang ngày khác, xử 
   await expect(p.locator('.days button')).toHaveCount(1)
   await expect(p.locator('.activity')).toHaveCount(8)
 })
-test('JSON, liên kết chỉ xem, thu hồi, kiểm tra chủ, đồng bộ lặp', async ({ page: p, browser }) => {
+test('JSON, liên kết chỉ xem, thu hồi, dữ liệu chung, đồng bộ lặp', async ({ page: p, browser }) => {
   const id = await sample(p)
   const trip = await (await p.request.get('/api/trips/' + id)).json()
   const stranger = await browser.newPage()
   await stranger.goto(new URL('/', p.url()).href)
   await expect(button(stranger, 'Tạo chuyến đi')).toBeEnabled()
-  for (const method of ['GET', 'PUT', 'DELETE']) {
-    const res = await stranger.request.fetch(new URL('/api/trips/' + id, p.url()).href, {
-      method,
-      headers,
-      ...(method === 'PUT' ? { data: trip } : method === 'DELETE' ? { data: {} } : {}),
-    })
-    expect(res.status()).toBe(404)
-  }
+  await expect(stranger.locator('.tripcard')).toContainText(trip.title)
+  await stranger.locator('.tripcard').click()
+  await expect(stranger.locator('.activity')).toHaveCount(5)
+  expect((await stranger.context().cookies()).some((c) => c.name === 'tp_guest')).toBe(false)
   const op = { operationId: crypto.randomUUID(), itemId: trip.groups[0].items[1].id, done: true }
   for (let i = 0; i < 2; i++) {
     const r = await p.request.post('/api/trips/' + id + '/sync', { headers, data: [op] })
@@ -242,7 +255,11 @@ test('Danh sách gọn, chỉ tải chi tiết khi mở và chỉ lưu chuyến 
   await p.locator('.toolbar a').click()
   await expect(card.locator('.saved-mark')).toBeVisible()
   const title = 'Tên mới từ PostgreSQL'
-  expect((await p.request.put(uri, { headers, data: { ...trip, title } })).ok()).toBe(true)
+  expect(
+    (
+      await p.request.patch(uri, { headers, data: { revision: trip.revision, changes: { title } } })
+    ).ok(),
+  ).toBe(true)
   calls.length = 0
   await card.click()
   await expect(p.locator('main h1')).toHaveText(title)
@@ -414,7 +431,7 @@ test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung độ
   expect((await photo.body()).toString('base64')).toBe(old.cover.split(',')[1])
   const stranger = await browser.newPage()
   await stranger.request.get(new URL('/api/trips', p.url()).href)
-  expect((await stranger.request.get(new URL(row.cover, p.url()).href)).status()).toBe(404)
+  expect((await stranger.request.get(new URL(row.cover, p.url()).href)).status()).toBe(200)
   await stranger.close()
   await button(p, 'Thêm hoạt động').click()
   await dialog.getByLabel('Tên hoạt động').fill('Phố cổ Hội An')
@@ -424,14 +441,18 @@ test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung độ
   const short = 'https://maps.app.goo.gl/abc123'
   await dialog.getByLabel('Link Google Maps').fill(short)
   await dialog.getByLabel('Tọa độ').fill('15.88,108.33')
-  await dialog.getByLabel('Ghi chú riêng').fill('Không in dòng này')
+  await dialog.getByLabel('Ghi chú (').fill('Không in dòng này')
   await button(p, 'Thêm hoạt động').last().click()
   await expect(p.getByText('Mở trên Google Maps')).toHaveAttribute('href', short)
   await expect(p.getByText('Chỉ đường', { exact: true })).toHaveAttribute(
     'href',
     /destination=15.88%2C108.33/,
   )
-  expect((await p.request.put(uri, { data: old, headers })).status()).toBe(409)
+  expect(
+    (
+      await p.request.patch(uri + '/budget', { data: { revision: old.revision, budget: 30 }, headers })
+    ).status(),
+  ).toBe(409)
   await p.emulateMedia({ media: 'print' })
   await expect(p.locator('.print')).toBeVisible()
   await expect(p.getByText('Không in dòng này')).toBeHidden()
@@ -445,8 +466,8 @@ test('thả Ga sau khách sạn giữ giờ 10:30 trong lúc API chờ và lưu 
   const waiting = new Promise<void>((resolve) => {
     release = resolve
   })
-  await p.route(uri, async (route) => {
-    if (route.request().method() === 'PUT') await waiting
+  await p.route(uri + '/activities/move', async (route) => {
+    if (route.request().method() === 'PATCH') await waiting
     await route.continue()
   })
   const ga = p.locator('.activity').filter({ hasText: 'Ga Đà Lạt' })
@@ -454,7 +475,9 @@ test('thả Ga sau khách sạn giữ giờ 10:30 trong lúc API chờ và lưu 
   await ga.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const a = await ga.locator('.handle').boundingBox()
   const b = await hotel.locator('.eventTitle').boundingBox()
-  const sending = p.waitForRequest((r) => r.url().endsWith(uri) && r.method() === 'PUT')
+  const sending = p.waitForRequest(
+    (r) => r.url().endsWith(uri + '/activities/move') && r.method() === 'PATCH',
+  )
   await p.mouse.move(a!.x + 15, a!.y + 15)
   await p.mouse.down()
   await p.mouse.move(b!.x + 10, b!.y + 10, { steps: 25 })
@@ -470,7 +493,12 @@ test('thả Ga sau khách sạn giữ giờ 10:30 trong lúc API chờ và lưu 
   }
   try {
     const request = await sending
-    expect(request.postDataJSON().days[0].items[3].start).toEqual('10:30')
+    expect(request.postDataJSON()).toEqual({
+      revision: 1,
+      activityId: expect.any(String),
+      day: expect.any(String),
+      index: 3,
+    })
     await verify()
     await expect(p.getByText('Đang lưu…')).toBeVisible()
   } finally {
@@ -492,7 +520,7 @@ test('360 px · nút chuyển vị trí giữ giờ và hoàn tác thứ tự kh
     release = resolve
   })
   await p.route(
-    uri,
+    uri + '/activities/move',
     async (route) => {
       await waiting
       await route.fulfill({ status: 503, json: { error: 'Không lưu được vị trí' } })
@@ -518,8 +546,14 @@ test('lịch cũ đã lưu sai giờ có thể sửa riêng giờ ga mà vẫn g
   const uri = '/api/trips/' + id
   const trip = await (await p.request.get(uri)).json()
   const items = trip.days[0].items
-  items.splice(3, 0, items.splice(2, 1)[0])
-  expect((await p.request.put(uri, { headers, data: trip })).ok()).toBe(true)
+  expect(
+    (
+      await p.request.patch(uri + '/activities/move', {
+        headers,
+        data: { revision: trip.revision, activityId: items[2].id, day: trip.days[0].date, index: 3 },
+      })
+    ).ok(),
+  ).toBe(true)
   await p.reload()
   await expect(p.locator('.activity .alerts').filter({ hasText: 'Trễ 255 phút' })).toBeVisible()
   await expect(button(p, 'Dùng giờ đến 09:10')).toHaveCount(0)
@@ -608,4 +642,68 @@ test('360 px · hiệu ứng menu, đổi ngày và tùy chọn giảm chuyển 
   await button(p, 'Đóng').click()
   await expect(modal).toHaveCount(0)
   await fits(p)
+})
+
+test('Hai trình duyệt dùng chung chuyến, sửa và xóa không cần cookie, chặn ghi đè bản mới', async ({
+  page: p,
+  browser,
+}) => {
+  const id = await sample(p)
+  const path = '/api/trips/' + id
+  const other = await browser.newPage()
+  try {
+    await other.goto(new URL('/', p.url()).href)
+    await other.locator('.tripcard').click()
+    const trip = await (await p.request.get(path)).json()
+    await button(other, 'Chi phí').click()
+    await other.getByLabel('Ngân sách mới').fill('5900000')
+    const response = other.waitForResponse('**/budget')
+    await button(other, 'Lưu ngân sách').click()
+    const saved = await response
+    expect(saved.request().method()).toBe('PATCH')
+    expect(saved.request().postDataJSON()).toEqual({ revision: trip.revision, budget: 5900000 })
+    expect(await saved.json()).toEqual({ revision: trip.revision + 1, budget: 5900000 })
+    expect((await other.context().cookies()).some((c) => c.name === 'tp_guest')).toBeFalsy()
+    const stale = await p.request.patch(path + '/archive', {
+      headers,
+      data: { revision: trip.revision, archived: true },
+    })
+    expect(stale.status()).toBe(409)
+    const next = await (await p.request.get(path)).json()
+    expect(next).toEqual({ ...trip, budget: 5900000, revision: trip.revision + 1 })
+    await button(other, 'Quản lý chuyến đi').click()
+    other.once('dialog', (d) => d.accept())
+    await button(other, 'Xóa chuyến đi').click()
+    await expect(button(other, 'Dùng bản mẫu Đà Lạt')).toBeVisible()
+    expect((await p.request.get(path)).status()).toBe(404)
+  } finally {
+    await other.close()
+  }
+})
+
+test('API từng nghiệp vụ từ chối dữ liệu chéo, giữ chi phí khi xóa hoạt động', async ({ page: p }) => {
+  const path = '/api/trips/' + (await sample(p))
+  const trip = await (await p.request.get(path)).json()
+  const { revision, groups, days, expenses } = trip
+  const item = groups[0].items[0]
+  expect((await p.request.put(path, { headers, data: trip })).status()).toBe(405)
+  expect(
+    (await p.request.patch(path + '/budget', { headers, data: { revision, budget: 0, days } })).status(),
+  ).toBe(400)
+  const change = await p.request.patch(path + '/checklist/items/' + item.id, {
+    headers,
+    data: { revision, done: false },
+  })
+  expect(Object.keys(await change.json()).sort()).toEqual(['groups', 'revision'])
+  const remove = await p.request.delete(path + '/activities/' + days[0].items[0].id, {
+    headers,
+    data: { revision: revision + 1 },
+  })
+  const result = await remove.json()
+  expect(result.expenses[0]).toEqual({ ...expenses[0], activityId: null })
+  expect(result.days[0].items).toEqual(days[0].items.slice(1))
+  const after = await (await p.request.get(path)).json()
+  expect(after.groups[0].items[0].done).toBe(false)
+  expect(after.expenses).toEqual(result.expenses)
+  expect(after.days).toEqual(result.days)
 })

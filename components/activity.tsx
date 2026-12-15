@@ -414,7 +414,7 @@ function Edit({
               />
             </label>
             <label>
-              Ghi chú riêng
+              Ghi chú (mọi người trên trang chính đều xem được)
               <textarea
                 maxLength={5000}
                 value={a.notes}
@@ -492,14 +492,8 @@ export default function Schedule({
   function close() {
     show('')
   }
-  async function change(next: Activity[]) {
-    const days = structuredClone(t.days)
-    days[index].items = next
-    const ids = new Set(days.flatMap((d) => d.items.map((a) => a.id)))
-    const expenses = t.expenses.map((e) =>
-      e.activityId && !ids.has(e.activityId) ? { ...e, activityId: null } : e,
-    )
-    if (await p.save({ ...t, days, expenses })) close()
+  async function change(action: Promise<boolean>) {
+    if (await action) close()
   }
   async function move(i: number, j: number, day = index) {
     if (readonly || !items[i] || (day === index && i === j)) return
@@ -507,7 +501,7 @@ export default function Schedule({
     if (day === index) capture()
     close()
     select(day)
-    const saved = await p.saveSchedule(t, days)
+    const saved = await p.move(t, days, items[i].id, day)
     if (!saved && day !== index) select((current) => (current === day ? index : current))
   }
   function drop({ active, over }: DragEndEvent) {
@@ -608,14 +602,8 @@ export default function Schedule({
                 pick(i)
                 show('menu')
               }}
-              lock={() => change(items.map((v) => (v === item ? { ...v, locked: !v.locked } : v)))}
-              useArrival={() => {
-                const days = t.days.slice()
-                const updated = items.slice()
-                updated[i] = { ...item, start: clock(times[i].arrival) }
-                days[index] = { ...days[index], items: updated }
-                void p.saveSchedule(t, days)
-              }}
+              lock={() => void p.editActivity(t, item.id, { locked: !item.locked })}
+              useArrival={() => void p.editActivity(t, item.id, { start: clock(times[i].arrival) })}
             />
           ))}
         </SortableContext>
@@ -627,9 +615,12 @@ export default function Schedule({
           close={close}
           busy={readonly}
           submit={(v) => {
-            if (mode === 'edit') return change(items.map((it) => (it === a ? v : it)))
+            if (mode === 'edit') {
+              const { id, ...changes } = v
+              return change(p.editActivity(t, id, changes))
+            }
             const at = mode === 'insert' ? pos + 1 : items.length
-            return change([...items.slice(0, at), v, ...items.slice(at)])
+            return change(p.addActivity(t, t.days[index].date, at, v))
           }}
         />
       )}
@@ -676,11 +667,9 @@ export default function Schedule({
                 className="btn ghost"
                 disabled={readonly}
                 onClick={() =>
-                  change([
-                    ...items.slice(0, pos + 1),
-                    { ...a, id: crypto.randomUUID() },
-                    ...items.slice(pos + 1),
-                  ])
+                  change(
+                    p.addActivity(t, t.days[index].date, pos + 1, { ...a, id: crypto.randomUUID() }),
+                  )
                 }
               >
                 <Copy />
@@ -728,7 +717,7 @@ export default function Schedule({
               disabled={readonly}
               onClick={() => {
                 if (confirm('Xóa hoạt động này và giữ lại khoản chi thực tế?'))
-                  void change(items.filter((v) => v !== a))
+                  void change(p.deleteActivity(t, a.id))
               }}
             >
               <Trash2 />
@@ -743,7 +732,11 @@ export default function Schedule({
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              void change(preview)
+              const changes = preview
+                .filter((v, i) => v.start !== items[i].start)
+                .map(({ id, start }) => ({ id, start }))
+              if (!changes.length) return close()
+              void change(p.shift(t, t.days[index].date, changes))
             }}
           >
             <p>

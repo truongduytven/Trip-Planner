@@ -69,23 +69,26 @@ export default function TripForm({
       if (await p.create(makePlan(h))) close()
       return
     }
-    const days = list.map((date) => ({
-      date,
-      items: [...(trip.days.find((d) => d.date === date)?.items ?? [])],
-    }))
-    const expenses = structuredClone(trip.expenses)
+    const resolutions: Record<string, string> = {}
     for (const day of outside)
       for (const item of day.items) {
         const target = resolve[item.id]
-        if (target === 'delete') {
-          for (const line of expenses) if (line.activityId === item.id) line.activityId = null
-        } else {
-          const d = days.find((d) => d.date === target)
-          if (!d) return warn('Chọn ngày chuyển đến hoặc xóa cho từng hoạt động bên dưới.')
-          d.items.push(item)
-        }
+        if (target !== 'delete' && !list.includes(target))
+          return warn('Chọn ngày chuyển đến hoặc xóa cho từng hoạt động bên dưới.')
+        resolutions[item.id] = target
       }
-    if (await p.save({ ...trip, ...h, days, expenses })) close()
+    const fields = [
+      'title',
+      'destination',
+      'start',
+      'end',
+      'timezone',
+      'people',
+      'cover',
+      'budget',
+    ] as const
+    const changes = Object.fromEntries(fields.filter((k) => h[k] !== trip[k]).map((k) => [k, h[k]]))
+    if (!Object.keys(changes).length || (await p.editTrip(trip, changes, resolutions))) close()
   }
   return (
     <Modal title={trip ? 'Chỉnh sửa chuyến đi' : 'Tạo chuyến đi'} close={close} wide>
@@ -260,6 +263,7 @@ export default function TripForm({
           />
         </div>
         {error && <p className="warning">{error}</p>}
+        <small>Ai mở trang này cũng có thể xem, sửa và xóa chuyến đi.</small>
         <Actions busy={loading || p.busy || p.offline} label={trip ? 'Lưu thay đổi' : 'Tạo chuyến đi'} />
       </form>
     </Modal>
