@@ -265,7 +265,7 @@ export function carryOver(days: Plan['days'], index: number) {
   return carry
 }
 
-// Only the reordered span gets new time slots. Preserve later breaks where possible.
+// Reordering changes only the sequence. The timeline reports any resulting conflicts.
 export function moveActivity(
   original: Plan['days'],
   source: number,
@@ -278,31 +278,7 @@ export function moveActivity(
   )
   const [moved] = days[source].items.splice(from, 1)
   const dest = days[target].items
-  const position = target === source ? to : dest.length
-  dest.splice(position, 0, moved)
-
-  for (const day of [...new Set([source, target])].sort((a, b) => a - b)) {
-    const items = days[day].items
-    const first = source === target ? Math.min(from, to) : day === source ? from : position
-    const last = source === target ? Math.max(from, to) : day === source ? first - 1 : position
-    const carry = carryOver(days, day)
-    let finish = timeline(items.slice(0, first), carry).at(-1)?.finish ?? carry
-    for (let i = first; i < items.length; i++) {
-      const item = items[i]
-      const booked = minutes(item.start)
-      const arrival = i || finish ? finish + item.travel : 0
-      let start = booked
-      if (!item.locked) {
-        const slot = i === 0 ? minutes(original[day].items[0]?.start ?? item.start) : arrival
-        start = Math.max(arrival, i <= last ? slot : booked)
-        if (start >= 1440) {
-          throw Error('Giờ bắt đầu vượt qua nửa đêm. Hãy chuyển hoạt động sang ngày khác.')
-        }
-        if (start !== booked) items[i] = { ...item, start: clock(start) }
-      }
-      finish = Math.max(start, arrival) + item.duration
-    }
-  }
+  dest.splice(target === source ? to : dest.length, 0, moved)
   return days
 }
 

@@ -64,10 +64,12 @@ test('Đà Lạt · xem trước, mở khóa, kéo thả sang ngày khác, xử 
   await p.mouse.up()
   await expect(p.locator('.activity')).toHaveCount(4)
   await expect(p.locator('.eventTitle').last()).toContainText('Bánh mì')
+  await expect(p.locator('.when b').last()).toHaveText('08:00')
   await expect(p.locator('.handle').first()).toBeEnabled()
   await p.reload()
   await p.locator('.days button').nth(1).click()
   await expect(p.locator('.eventTitle').last()).toContainText('Bánh mì')
+  await expect(p.locator('.when b').last()).toHaveText('08:00')
   await button(p, 'Quản lý chuyến đi').click()
   await button(p, 'Chỉnh sửa chuyến đi').click()
   await p.getByRole('combobox', { name: 'Thời gian' }).click()
@@ -381,9 +383,7 @@ test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung độ
   expect((await p.pdf({ format: 'A4' })).length).toBeGreaterThan(2000)
 })
 
-test('thả Ga sau khách sạn hiển thị ngay 14:45 trong lúc API chờ và lưu qua reload', async ({
-  page: p,
-}) => {
+test('thả Ga sau khách sạn giữ giờ 10:30 trong lúc API chờ và lưu qua reload', async ({ page: p }) => {
   const id = await sample(p)
   const uri = '/api/trips/' + id
   let release!: () => void
@@ -407,14 +407,15 @@ test('thả Ga sau khách sạn hiển thị ngay 14:45 trong lúc API chờ và
   await p.mouse.up()
   const verify = async () => {
     await expect(p.locator('.eventTitle').nth(3)).toHaveText('Ga Đà Lạt')
-    await expect(ga.locator('.when b')).toHaveText('14:45')
-    await expect(ga.locator('.when small')).toHaveText('15:40')
-    await expect(ga.locator('.alerts')).toHaveCount(0)
+    await expect(ga.locator('.when b')).toHaveText('10:30')
+    await expect(ga.locator('.when small')).toHaveText('11:25')
+    await expect(ga.locator('.travel')).toContainText('Đến dự kiến 14:45')
+    await expect(ga.locator('.alerts')).toContainText('Trễ 255 phút')
     await expect(hotel.locator('.when b')).toHaveText('14:00')
   }
   try {
     const request = await sending
-    expect(request.postDataJSON().days[0].items[3].start).toEqual('14:45')
+    expect(request.postDataJSON().days[0].items[3].start).toEqual('10:30')
     await verify()
     await expect(p.getByText('Đang lưu…')).toBeVisible()
   } finally {
@@ -423,11 +424,11 @@ test('thả Ga sau khách sạn hiển thị ngay 14:45 trong lúc API chờ và
   await expect(ga.locator('.handle')).toBeEnabled()
   await verify()
   const saved = await (await p.request.get(uri)).json()
-  expect(saved.days[0].items[3]).toMatchObject({ name: 'Ga Đà Lạt', start: '14:45' })
+  expect(saved.days[0].items[3]).toMatchObject({ name: 'Ga Đà Lạt', start: '10:30' })
   await p.reload()
   await verify()
 })
-test('360 px · nút chuyển vị trí hoàn tác cả thứ tự và giờ khi API lỗi', async ({ page: p }) => {
+test('360 px · nút chuyển vị trí giữ giờ và hoàn tác thứ tự khi API lỗi', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 780 })
   const id = await sample(p)
   const uri = '/api/trips/' + id
@@ -447,7 +448,7 @@ test('360 px · nút chuyển vị trí hoàn tác cả thứ tự và giờ khi
   await button(p, 'Chuyển xuống').click()
   try {
     await expect(p.locator('.eventTitle').nth(3)).toHaveText('Ga Đà Lạt')
-    await expect(p.locator('.when b').nth(3)).toHaveText('14:45')
+    await expect(p.locator('.when b').nth(3)).toHaveText('10:30')
   } finally {
     release()
   }

@@ -58,36 +58,36 @@ test('từ chối bản sao sai và chi phí không nguyên', () => {
   expect(tripSchema.safeParse({ ...t, groups: [...t.groups, ...t.groups] }).success).toBe(false)
 })
 
-test('đổi chỗ giữ giờ hẹn, tính lại thời gian di chuyển và không làm mất giờ nghỉ', () => {
+test('chuyển lên hoặc xuống giữ giờ từng mục và chỉ tính lại cảnh báo', () => {
   const { days } = demo()
   for (const [from, to] of [
     [2, 3],
     [3, 2],
   ]) {
-    const next = moveActivity(days, 0, from, 0, to)
-    const items = next[0].items
-    expect(items.map((a) => a.start)).toEqual(['08:00', '09:00', '14:00', '14:45', '18:00'])
+    const items = moveActivity(days, 0, from, 0, to)[0].items
+    expect(items.map((a) => a.start)).toEqual(['08:00', '09:00', '14:00', '10:30', '18:00'])
     expect(items[2]).toMatchObject({ locked: true, name: 'Khách sạn Dalat Palace' })
-    expect(items[3].name).toBe('Ga Đà Lạt')
-    expect(timeline(items)[3]).toMatchObject({ late: 0, overlap: false, end: 940 })
+    expect(items[3]).toMatchObject({ locked: false, name: 'Ga Đà Lạt', duration: 55 })
+    expect(timeline(items)[3]).toMatchObject({ arrival: 885, late: 255, overlap: true, end: 685 })
     expect(days[0].items[2].start).toBe('10:30')
   }
 })
-test('đổi chỗ đầu ngày, đẩy mục sau khi cần và báo trễ với giờ đã khóa', () => {
+test('đổi chỗ hai mục chưa khóa ở đầu ngày không dời giờ các mục khác', () => {
   const { days } = demo()
-  const a = days[0].items
-  a[1].locked = false
-  a[2].duration = 300
-  const next = moveActivity(days, 0, 2, 0, 0)[0].items
-  expect(next.map((x) => x.start)).toEqual(['08:00', '13:00', '14:10', '14:00', '18:00'])
-  expect(timeline(next)[3].late).toBe(85)
+  const [breakfast, lunch] = days[0].items
+  Object.assign(breakfast, { start: '09:00', duration: 30 })
+  Object.assign(lunch, { start: '09:30', duration: 60, travel: 0, locked: false })
+  const original = structuredClone(days[0].items)
+  const next = moveActivity(days, 0, 1, 0, 0)[0].items
+  expect(next).toEqual([original[1], original[0], ...original.slice(2)])
+  expect(days[0].items).toEqual(original)
 })
-test('chuyển ngày dùng giờ kết thúc tại ngày đích, không cuộn giờ về 00:00', () => {
+test('chuyển ngày giữ nguyên giờ kể cả khi đến sau nửa đêm', () => {
   const { days } = demo()
-  const next = moveActivity(days, 0, 2, 1, 0)
-  expect(next[1].items.at(-1)).toMatchObject({ name: 'Ga Đà Lạt', start: '12:05' })
-  expect(next[0].items.map((a) => a.start)).toEqual(['08:00', '09:00', '14:00', '18:00'])
   days[1].items[2].start = '23:45'
-  expect(() => moveActivity(days, 0, 2, 1, 0)).toThrow('nửa đêm')
+  const next = moveActivity(days, 0, 2, 1, 0)
+  expect(next[1].items.at(-1)).toMatchObject({ name: 'Ga Đà Lạt', start: '10:30' })
+  expect(next[0].items.map((a) => a.start)).toEqual(['08:00', '09:00', '14:00', '18:00'])
+  expect(timeline(next[1].items).at(-1)?.overnight).toBe(true)
   expect(days[0].items).toHaveLength(5)
 })

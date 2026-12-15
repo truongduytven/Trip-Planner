@@ -456,13 +456,7 @@ export default function Schedule({
   }
   async function move(i: number, j: number, day = index) {
     if (readonly || !items[i] || (day === index && i === j)) return
-    let days: Trip['days']
-    try {
-      days = moveActivity(t.days, index, i, day, j)
-    } catch (e) {
-      p.setError((e as Error).message)
-      return
-    }
+    const days = moveActivity(t.days, index, i, day, j)
     if (day === index) capture()
     close()
     select(day)
