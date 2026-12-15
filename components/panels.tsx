@@ -103,7 +103,7 @@ export function Checklist({ t, p }: PanelProps) {
               {group ? 'Tên mục' : 'Tên nhóm'}
               <input name="title" maxLength={200} required />
             </label>
-            <Actions label="Thêm" busy={disabled} close={close} />
+            <Actions label="Thêm" busy={disabled} />
           </form>
         </Modal>
       )}
@@ -328,7 +328,7 @@ export function Costs({ t, p }: PanelProps) {
                 onChange={(e) => set({ ...line, actual: +e.target.value })}
               />
             </label>
-            <Actions close={close} busy={disabled} />
+            <Actions busy={disabled} />
           </form>
         </Modal>
       )}

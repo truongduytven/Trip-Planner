@@ -23,6 +23,7 @@ import { fmt, durationLabel, tripSchema, timeline, carryOver, hour, type Trip } 
 import type { Planner } from '@/lib/client'
 import { Modal, Cover } from './ui'
 import TripForm from './trip-form'
+import { Tabs } from './tabs'
 import Schedule from './activity'
 import { Budget, Checklist, Costs, Progress } from './panels'
 function download(t: Trip) {
@@ -138,20 +139,19 @@ export default function Detail({ t, p, shared }: { t: Trip; p: Planner; shared: 
           </div>
         </div>
         {!shared && (
-          <div className="tabs sections">
-            {['Lịch trình', 'Checklist', 'Chi phí'].map((label, i) => {
-              const Icon = [CalendarDays, ListChecks, Wallet][i]
-              return (
-                <button className={tab === i ? 'active' : ''} key={i} onClick={() => choose(i)}>
-                  <Icon />
-                  {label}
-                </button>
-              )
-            })}
-          </div>
+          <Tabs
+            className="sections"
+            active={tab}
+            choose={choose}
+            items={[
+              { name: 'Lịch trình', icon: CalendarDays },
+              { name: 'Checklist', icon: ListChecks },
+              { name: 'Chi phí', icon: Wallet },
+            ]}
+          />
         )}
         <div className={'layout ' + (shared ? 'shared' : '')}>
-          <section>
+          <section key={tab}>
             {tab === 0 ? (
               <Schedule
                 p={p}

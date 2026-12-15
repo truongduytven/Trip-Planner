@@ -238,7 +238,8 @@ nav a:hover,
   font-weight: 600;
 }
 nav a.active:after,
-.tabs button.active:after {
+.tab-line {
+  transform-origin: left;
   content: '';
   height: 3px;
   position: absolute;
@@ -474,8 +475,10 @@ textarea {
 .places img {
   transition: transform 0.45s;
 }
-.places button:hover:not(:disabled) img {
-  transform: scale(1.06);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .places button:hover:not(:disabled) img {
+    transform: scale(1.06);
+  }
 }
 .places span {
   font: 600 25px/1.45 var(--serif);

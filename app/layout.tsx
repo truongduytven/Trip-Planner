@@ -4,6 +4,7 @@ import '@fontsource/be-vietnam-pro/600.css'
 import '@fontsource/be-vietnam-pro/700.css'
 import '@fontsource-variable/lora'
 import './globals.css'
+import './motion.css'
 export const metadata = {
   title: 'Trip Planner — Lên lịch du lịch',
   description: 'Lên lịch trình, chuẩn bị hành lý và quản lý chi phí cho mỗi chuyến đi.',

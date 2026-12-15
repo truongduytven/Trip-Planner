@@ -1,0 +1,189 @@
+/* Keep transforms off the sticky day bar and the mobile floating button’s ancestors. */
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes disappear {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise, 8px);
+  }
+}
+@keyframes surface {
+  from {
+    opacity: 0;
+    translate: 0 var(--offset, 8px);
+    scale: var(--zoom, 0.985);
+  }
+}
+@keyframes dismiss {
+  to {
+    opacity: 0;
+    translate: 0 var(--offset, 8px);
+    scale: var(--zoom, 0.985);
+  }
+}
+@keyframes check {
+  45% {
+    scale: 1.16;
+  }
+}
+@keyframes retime {
+  from {
+    color: var(--terra);
+    translate: 0 3px;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .heroContent {
+    --rise: 12px;
+    animation: rise 340ms var(--ease-out);
+  }
+  .mytrips > .empty,
+  .tripgrid,
+  .layout > section,
+  .status {
+    animation: appear 190ms ease-out;
+  }
+  .day-content,
+  .dayhead h2,
+  .layout > section > .stack {
+    animation: rise 210ms var(--ease-out);
+  }
+  .activity .when {
+    animation: retime 245ms var(--ease-out);
+  }
+  .activity .event {
+    transition:
+      box-shadow 180ms,
+      border-color 160ms,
+      scale 180ms var(--ease-out);
+  }
+  .drag {
+    opacity: 0.97;
+    cursor: grabbing;
+  }
+  .drag .event {
+    scale: 1.012;
+    box-shadow: 0 12px 28px #153c3026;
+    border-color: #91b4a4;
+  }
+  .tabs button span {
+    transition:
+      background-color 180ms,
+      color 180ms;
+  }
+  .btn,
+  .icon,
+  .days button,
+  .places button,
+  .tripcard,
+  .covers button,
+  .profile,
+  .import {
+    transition:
+      background-color 150ms,
+      color 150ms,
+      box-shadow 180ms,
+      border-color 150ms,
+      scale 160ms var(--ease-out),
+      translate 200ms var(--ease-out);
+  }
+  :is(
+      .btn,
+      .icon:not(.handle),
+      .days button,
+      .places button,
+      .tripcard,
+      .covers button,
+      .profile,
+      .import
+    ):active:not(:disabled) {
+    scale: 0.975;
+    transition-duration: 80ms;
+  }
+  .days button.over {
+    scale: 1.04;
+  }
+  .check input:checked,
+  .locked svg,
+  .chosen svg,
+  .toast > svg:not(.animate-spin) {
+    animation: check 240ms ease-out;
+  }
+  .check span {
+    transition: color 160ms;
+  }
+  progress::-webkit-progress-value {
+    transition: width 280ms var(--ease-out);
+  }
+  progress::-moz-progress-bar {
+    transition: width 280ms var(--ease-out);
+  }
+  .toast {
+    --rise: 12px;
+    animation: rise 195ms var(--ease-out);
+  }
+  .overlay[data-state='open'] {
+    animation: appear 175ms ease-out;
+  }
+  .overlay[data-state='closed'] {
+    animation: disappear 140ms ease-in;
+  }
+  .modal[data-state='open'] {
+    animation: surface 210ms var(--ease-out);
+  }
+  .modal[data-state='closed'] {
+    animation: dismiss 140ms ease-in;
+  }
+
+  [data-slot='select-content'],
+  [data-slot='popover-content'] {
+    --offset: -4px;
+    --zoom: 0.98;
+    animation: surface 145ms var(--ease-out);
+  }
+  :is([data-slot='select-content'], [data-slot='popover-content'])[data-side='top'] {
+    --offset: 4px;
+  }
+  :is([data-slot='select-content'], [data-slot='popover-content'])[data-state='closed'] {
+    animation: dismiss 110ms ease-in;
+  }
+  @media (max-width: 600px) {
+    .modal {
+      --offset: 32px;
+      --zoom: 1;
+    }
+  }
+  @media (hover: hover) {
+    .tripcard:hover,
+    .places button:hover:not(:disabled) {
+      translate: 0 -3px;
+    }
+    .places i {
+      transition: translate 210ms var(--ease-out);
+    }
+    .places button:hover:not(:disabled) i {
+      translate: 2px -2px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

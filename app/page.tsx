@@ -28,6 +28,7 @@ import { usePlanner, type Planner } from '@/lib/client'
 import { Modal, Cover } from '@/components/ui'
 import TripForm from '@/components/trip-form'
 import Detail from '@/components/detail'
+import { Tabs } from '@/components/tabs'
 
 function Header({ p }: { p: Planner }) {
   const [profile, set] = useState(false)
@@ -162,14 +163,14 @@ function Home({ p }: { p: Planner }) {
       </section>
       <section className="mytrips">
         <div className="between filters">
-          <div className="tabs">
-            {tabs.map(({ name, icon: Icon }, i) => (
-              <button key={name} className={tab === i ? 'active' : ''} onClick={() => setTab(i)}>
-                <Icon />
-                {name} <span>{p.trips.filter((t) => filter(t) === i).length}</span>
-              </button>
-            ))}
-          </div>
+          <Tabs
+            active={tab}
+            choose={setTab}
+            items={tabs.map((item, i) => ({
+              ...item,
+              count: p.trips.filter((t) => filter(t) === i).length,
+            }))}
+          />
           <label className="search">
             <Search />
             <input
@@ -186,7 +187,7 @@ function Home({ p }: { p: Planner }) {
             <LoaderCircle className="animate-spin" /> Đang tải chuyến đi…
           </div>
         ) : trips.length ? (
-          <div className="tripgrid">
+          <div className="tripgrid" key={tab}>
             {trips.map((t) => (
               <a className="tripcard" key={t.id} href={'#trip/' + t.id}>
                 <Cover src={t.cover} alt={t.destination} />
@@ -215,7 +216,7 @@ function Home({ p }: { p: Planner }) {
             ))}
           </div>
         ) : (
-          <div className="empty">
+          <div className="empty" key={tab}>
             <img alt="" src="/empty.svg" />
             <div>
               <h3>

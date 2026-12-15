@@ -1,5 +1,5 @@
 import { SelectField } from './fields'
-import { useState, type Dispatch, type SetStateAction } from 'react'
+import { useState, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react'
 import {
   DndContext,
   useSensor,
@@ -159,6 +159,9 @@ function Card({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: a.id,
     disabled: readonly,
+    transition: { duration: 195, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    // dnd-kit displaces neighbours while dragging. The list settles after the drop.
+    animateLayoutChanges: () => false,
   })
   const Icon = icons[types.indexOf(a.type)]
   return (
@@ -167,7 +170,7 @@ function Card({
       className={'activity ' + (isDragging ? 'drag' : '')}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
-      <div className="when">
+      <div className="when" key={a.start}>
         <b>{a.start}</b>
         <small>{hour(time.end)}</small>
       </div>
@@ -374,11 +377,53 @@ function Edit({
           />
         </label>
         {error && <p className="warning">{error}</p>}
-        <Actions busy={busy} close={close} label={activity ? 'Lưu thay đổi' : 'Thêm hoạt động'} />
+        <Actions busy={busy} label={activity ? 'Lưu thay đổi' : 'Thêm hoạt động'} />
       </form>
     </Modal>
   )
 }
+function useReorderMotion(items: Activity[]) {
+  const list = useRef<HTMLDivElement>(null)
+  const before = useRef(new Map<Element, DOMRect>())
+  const running = useRef<Animation[]>([])
+
+  function stop() {
+    running.current.forEach((animation) => animation.cancel())
+    running.current = []
+  }
+
+  function capture() {
+    if (!list.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // Include the pointer displacement, not just the original list positions.
+    for (const card of list.current.querySelectorAll('.activity')) {
+      before.current.set(card, card.getBoundingClientRect())
+    }
+    stop()
+  }
+
+  useLayoutEffect(() => {
+    const positions = before.current
+    if (!positions.size) return
+    const offsets = Array.from(positions, ([card, prev]) => {
+      const next = card.getBoundingClientRect()
+      return { card, x: prev.left - next.left, y: prev.top - next.top }
+    })
+    positions.clear()
+    for (const { card, x, y } of offsets) {
+      if (!card.isConnected || (Math.abs(x) < 1 && Math.abs(y) < 1)) continue
+      running.current.push(
+        card.animate([{ translate: x + 'px ' + y + 'px' }, { translate: '0px 0px' }], {
+          duration: 225,
+          easing: 'cubic-bezier(.2,.8,.2,1)',
+          id: 'reorder',
+        }),
+      )
+    }
+  }, [items])
+
+  return { list, capture, stop }
+}
+
 export type PanelProps = { t: Trip; p: Planner }
 export default function Schedule({
   t,
@@ -395,6 +440,7 @@ export default function Schedule({
     a = items[pos],
     carry = carryOver(t.days, index),
     times = timeline(items, carry)
+  const { list, capture, stop } = useReorderMotion(items)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   function close() {
     show('')
@@ -417,6 +463,7 @@ export default function Schedule({
       p.setError((e as Error).message)
       return
     }
+    if (day === index) capture()
     close()
     select(day)
     const saved = await p.saveSchedule(t, days)
@@ -453,6 +500,7 @@ export default function Schedule({
       sensors={sensors}
       autoScroll={{ threshold: { x: 0, y: 0.006 } }}
       collisionDetection={locateDrop}
+      onDragStart={stop}
       onDragEnd={drop}
     >
       <div className="days">
@@ -468,7 +516,7 @@ export default function Schedule({
         ))}
       </div>
       <div className="between dayhead">
-        <h2>
+        <h2 key={index}>
           Ngày {index + 1} <span>· {fmt(t.days[index].date, 'dd/MM/yyyy')}</span>
         </h2>
         {!shared && (
@@ -478,48 +526,50 @@ export default function Schedule({
           </button>
         )}
       </div>
-      {times.some((x) => x.late || x.overnight) && (
-        <div className="warning between">
-          <span className="row">
-            <TriangleAlert />
-            {times.filter((x) => x.late || x.overnight).length} mục cần chú ý
-          </span>
-          {!shared && (
-            <button className="link" disabled={readonly} onClick={() => propose(0)}>
-              Dời các mục sau
-            </button>
-          )}
-        </div>
-      )}
-      {!items.length && <div className="empty">Chưa có hoạt động trong ngày này.</div>}
-      <SortableContext items={items} strategy={verticalListSortingStrategy}>
-        {items.map((item, i) => (
-          <Card
-            key={item.id}
-            a={item}
-            prev={items[i - 1]}
-            shared={shared}
-            time={times[i]}
-            readonly={readonly}
-            open={() => {
-              pick(i)
-              show('info')
-            }}
-            manage={() => {
-              pick(i)
-              show('menu')
-            }}
-            lock={() => change(items.map((v) => (v === item ? { ...v, locked: !v.locked } : v)))}
-            useArrival={() => {
-              const days = t.days.slice()
-              const updated = items.slice()
-              updated[i] = { ...item, start: clock(times[i].arrival) }
-              days[index] = { ...days[index], items: updated }
-              void p.saveSchedule(t, days)
-            }}
-          />
-        ))}
-      </SortableContext>
+      <div className="day-content" key={index} ref={list}>
+        {times.some((x) => x.late || x.overnight) && (
+          <div className="warning between">
+            <span className="row">
+              <TriangleAlert />
+              {times.filter((x) => x.late || x.overnight).length} mục cần chú ý
+            </span>
+            {!shared && (
+              <button className="link" disabled={readonly} onClick={() => propose(0)}>
+                Dời các mục sau
+              </button>
+            )}
+          </div>
+        )}
+        {!items.length && <div className="empty">Chưa có hoạt động trong ngày này.</div>}
+        <SortableContext items={items} strategy={verticalListSortingStrategy}>
+          {items.map((item, i) => (
+            <Card
+              key={item.id}
+              a={item}
+              prev={items[i - 1]}
+              shared={shared}
+              time={times[i]}
+              readonly={readonly}
+              open={() => {
+                pick(i)
+                show('info')
+              }}
+              manage={() => {
+                pick(i)
+                show('menu')
+              }}
+              lock={() => change(items.map((v) => (v === item ? { ...v, locked: !v.locked } : v)))}
+              useArrival={() => {
+                const days = t.days.slice()
+                const updated = items.slice()
+                updated[i] = { ...item, start: clock(times[i].arrival) }
+                days[index] = { ...days[index], items: updated }
+                void p.saveSchedule(t, days)
+              }}
+            />
+          ))}
+        </SortableContext>
+      </div>
       {(mode === 'add' || mode === 'edit') && (
         <Edit
           activity={mode === 'edit' ? a : undefined}
@@ -657,7 +707,7 @@ export default function Schedule({
                 <Alerts time={time} />
               </div>
             ))}
-            <Actions close={close} busy={readonly} label="Áp dụng" />
+            <Actions busy={readonly} label="Áp dụng" />
           </form>
         </Modal>
       )}

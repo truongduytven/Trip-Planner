@@ -260,11 +260,7 @@ export default function TripForm({
           />
         </div>
         {error && <p className="warning">{error}</p>}
-        <Actions
-          busy={loading || p.busy || p.offline}
-          close={close}
-          label={trip ? 'Lưu thay đổi' : 'Tạo chuyến đi'}
-        />
+        <Actions busy={loading || p.busy || p.offline} label={trip ? 'Lưu thay đổi' : 'Tạo chuyến đi'} />
       </form>
     </Modal>
   )

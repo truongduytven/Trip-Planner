@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { X, Check, LoaderCircle } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 export type Close = () => void
 export function Modal({
   title,
@@ -13,11 +13,24 @@ export function Modal({
   close: Close
   wide?: boolean
 }) {
+  // Let Radix finish the exit animation before removing the parent form.
+  const dismissing = useRef(false)
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && close()}>
+    <Dialog.Root
+      defaultOpen
+      onOpenChange={(open) => {
+        dismissing.current = !open
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content aria-describedby={undefined} className={'modal ' + (wide ? 'wide' : '')}>
+        <Dialog.Content
+          onCloseAutoFocus={() => {
+            if (dismissing.current) close()
+          }}
+          aria-describedby={undefined}
+          className={'modal ' + (wide ? 'wide' : '')}
+        >
           <div className="between modalhead">
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close className="icon" aria-label="Đóng">
@@ -30,20 +43,12 @@ export function Modal({
     </Dialog.Root>
   )
 }
-export function Actions({
-  busy,
-  close,
-  label = 'Lưu thay đổi',
-}: {
-  busy: boolean
-  close: Close
-  label?: string
-}) {
+export function Actions({ busy, label = 'Lưu thay đổi' }: { busy: boolean; label?: string }) {
   return (
     <div className="actions">
-      <button type="button" onClick={close} className="btn ghost">
+      <Dialog.Close type="button" className="btn ghost">
         Hủy
-      </button>
+      </Dialog.Close>
       <button disabled={busy} className="btn">
         {busy ? <LoaderCircle className="animate-spin" /> : <Check />}
         {label}

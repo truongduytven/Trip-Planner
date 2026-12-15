@@ -132,7 +132,9 @@ export function usePlanner() {
       setPath(h)
       if (h === 'explore')
         requestAnimationFrame(() =>
-          document.getElementById('explore')?.scrollIntoView({ behavior: 'smooth' }),
+          document.getElementById('explore')?.scrollIntoView({
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+          }),
         )
       else window.scrollTo(0, 0)
     }
