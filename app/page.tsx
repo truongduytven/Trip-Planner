@@ -8,6 +8,7 @@ import {
   Compass,
   FileUp,
   ChevronDown,
+  ChevronRight,
   UserRound,
   Plus,
   Search,
@@ -15,6 +16,7 @@ import {
   Users,
   CheckCircle2,
   WifiOff,
+  CircleCheck,
   RefreshCw,
   X,
   LoaderCircle,
@@ -23,7 +25,16 @@ import {
   Map,
   Plane,
 } from 'lucide-react'
-import { destinations, demo, today, fmt, backupSchema, durationLabel, type Trip } from '@/lib/trip'
+import {
+  destinations,
+  demo,
+  today,
+  fmt,
+  backupSchema,
+  durationLabel,
+  countDays,
+  type TripSummary,
+} from '@/lib/trip'
 import { usePlanner, type Planner } from '@/lib/client'
 import { Modal, Cover } from '@/components/ui'
 import TripForm from '@/components/trip-form'
@@ -100,14 +111,16 @@ function Header({ p }: { p: Planner }) {
               sao riêng.
             </p>
             <p>
-              Để xem ngoại tuyến, hãy mở chuyến trước khi mất mạng. Khả năng dẫn đường ngoại tuyến phụ
-              thuộc vào Google Maps. Bạn có thể thêm Trip Planner vào màn hình chính từ trình đơn của
-              trình duyệt.
+              Để xem ngoại tuyến, hãy mở chuyến và chọn “Lưu ngoại tuyến” khi có mạng. Khả năng dẫn đường
+              ngoại tuyến phụ thuộc vào Google Maps. Bạn có thể thêm Trip Planner vào màn hình chính từ
+              trình đơn của trình duyệt.
             </p>
-            <a href="#explore" className="btn" onClick={() => set(false)}>
-              <Compass />
-              Khám phá điểm đến
-            </a>
+            {!p.offline && (
+              <a href="#explore" className="btn" onClick={() => set(false)}>
+                <Compass />
+                Khám phá điểm đến
+              </a>
+            )}
           </div>
         </Modal>
       )}
@@ -131,7 +144,7 @@ function Home({ p }: { p: Planner }) {
   const [tab, setTab] = useState(0),
     [query, search] = useState(''),
     [form, set] = useState(-2)
-  const filter = (t: Trip) => (t.archived ? 2 : t.end < today(t.timezone) ? 1 : 0)
+  const filter = (t: TripSummary) => (t.archived ? 2 : t.end < today(t.timezone) ? 1 : 0)
   const trips = p.trips
     .filter(
       (t) =>
@@ -141,26 +154,30 @@ function Home({ p }: { p: Planner }) {
     .sort((a, b) => a.start.localeCompare(b.start) * (tab === 1 ? -1 : 1))
   const disabled = p.busy || p.offline || p.loading
   return (
-    <main className="wrap home">
-      <section className="hero">
-        <img
-          src="/images/hero.webp"
-          alt="Dòng sông uốn lượn giữa núi đá và đồng lúa ở Tam Cốc, Ninh Bình"
-          fetchPriority="high"
-        />
-        <div className="heroContent">
-          <h1>Hành trình của bạn</h1>
-          <p>Lên kế hoạch cho những chuyến đi đáng nhớ.</p>
-          <button className="btn terra" disabled={disabled} onClick={() => set(-1)}>
-            <Plus />
-            Tạo chuyến đi
-          </button>
-        </div>
-        <span className="location row">
-          <MapPin />
-          Tam Cốc, Ninh Bình
-        </span>
-      </section>
+    <main className="wrap home" data-has-trips={p.trips.length > 0}>
+      {p.offline ? (
+        <h1 className="offline-heading">Chuyến đi đã lưu ngoại tuyến</h1>
+      ) : (
+        <section className="hero">
+          <img
+            src="/images/hero.webp"
+            alt="Dòng sông uốn lượn giữa núi đá và đồng lúa ở Tam Cốc, Ninh Bình"
+            fetchPriority="high"
+          />
+          <div className="heroContent">
+            <h1>Hành trình của bạn</h1>
+            <p>Lên kế hoạch cho những chuyến đi đáng nhớ.</p>
+            <button className="btn terra" disabled={disabled} onClick={() => set(-1)}>
+              <Plus />
+              Tạo chuyến đi
+            </button>
+          </div>
+          <span className="location row">
+            <MapPin />
+            Tam Cốc, Ninh Bình
+          </span>
+        </section>
+      )}
       <section className="mytrips">
         <div className="between filters">
           <Tabs
@@ -190,25 +207,35 @@ function Home({ p }: { p: Planner }) {
           <div className="tripgrid" key={tab}>
             {trips.map((t) => (
               <a className="tripcard" key={t.id} href={'#trip/' + t.id}>
-                <Cover src={t.cover} alt={t.destination} />
-                <span className="badge">{durationLabel(t.days.length)}</span>
-                <div>
-                  <h3 title={t.title} className="ellipsis">
-                    {t.title}
-                  </h3>
+                <div className="trip-photo">
+                  <Cover src={t.cover} alt={t.destination} />
+                  {p.savedIds.includes(t.id) && (
+                    <span className="saved-mark" title="Đã lưu ngoại tuyến">
+                      <CircleCheck aria-label="Đã lưu ngoại tuyến" />
+                    </span>
+                  )}
+                </div>
+                <div className="trip-info">
+                  <div className="trip-heading">
+                    <h3 title={t.title} className="ellipsis">
+                      {t.title}
+                    </h3>
+                    <ChevronRight aria-hidden="true" />
+                  </div>
                   <p className="row">
                     <MapPin />
                     <span className="ellipsis">{t.destination}</span>
                   </p>
-                  <div className="between">
-                    <span className="row">
+                  <div className="trip-meta">
+                    <span className="row trip-dates">
                       <CalendarDays />
                       {fmt(t.start)}
                       {t.end !== t.start ? ' – ' + fmt(t.end, 'dd/MM/yyyy') : '/' + t.start.slice(0, 4)}
                     </span>
-                    <span className="row">
+                    <span className="badge">{durationLabel(countDays(t.start, t.end))}</span>
+                    <span className="row trip-people">
                       <Users />
-                      {t.people}
+                      {t.people} người
                     </span>
                   </div>
                 </div>
@@ -222,27 +249,32 @@ function Home({ p }: { p: Planner }) {
               <h3>
                 {query
                   ? 'Không tìm thấy chuyến đi'
-                  : tab === 1
-                    ? 'Chưa có chuyến đi đã qua'
-                    : tab === 2
-                      ? 'Chưa có chuyến đi lưu trữ'
-                      : 'Chưa có chuyến đi sắp tới'}
+                  : p.offline && !p.trips.length
+                    ? 'Chưa có chuyến ngoại tuyến'
+                    : tab === 1
+                      ? 'Chưa có chuyến đi đã qua'
+                      : tab === 2
+                        ? 'Chưa có chuyến đi lưu trữ'
+                        : 'Chưa có chuyến đi sắp tới'}
               </h3>
               <p>
                 {query
                   ? 'Thử tìm theo tên khác hoặc điểm đến.'
-                  : tab === 2
-                    ? 'Những chuyến bạn lưu trữ sẽ xuất hiện ở đây.'
-                    : tab === 1
-                      ? 'Các chuyến đã kết thúc sẽ xuất hiện ở đây.'
-                      : 'Tạo chuyến đi mới hoặc bắt đầu với lịch trình mẫu.'}
+                  : p.offline
+                    ? 'Khi có mạng, mở chuyến đi và chọn “Lưu ngoại tuyến” để xem tại đây.'
+                    : tab === 2
+                      ? 'Những chuyến bạn lưu trữ sẽ xuất hiện ở đây.'
+                      : tab === 1
+                        ? 'Các chuyến đã kết thúc sẽ xuất hiện ở đây.'
+                        : 'Tạo chuyến đi mới hoặc bắt đầu với lịch trình mẫu.'}
               </p>
               {query ? (
                 <button className="link row" onClick={() => search('')}>
                   Xóa tìm kiếm
                 </button>
               ) : (
-                !tab && (
+                !tab &&
+                !p.offline && (
                   <button className="link row" disabled={disabled} onClick={() => p.create(demo())}>
                     <Map />
                     Dùng bản mẫu Đà Lạt <ArrowRight />
@@ -253,32 +285,34 @@ function Home({ p }: { p: Planner }) {
           </div>
         )}
       </section>
-      <section id="explore">
-        <div className="between">
-          <h2>Gợi ý điểm đến</h2>
-          {p.trips.length > 0 && (
-            <button className="row link" disabled={disabled} onClick={() => p.create(demo())}>
-              Dùng bản mẫu <ArrowRight />
-            </button>
-          )}
-        </div>
-        <div className="places">
-          {destinations.map((d, i) => (
-            <button
-              key={d.name}
-              disabled={disabled}
-              onClick={() => set(i)}
-              aria-label={'Tạo chuyến đi đến ' + d.name}
-            >
-              <img src={d.image} alt={d.description} />
-              <span>{d.name}</span>
-              <i>
-                <ArrowUpRight />
-              </i>
-            </button>
-          ))}
-        </div>
-      </section>
+      {!p.offline && (
+        <section id="explore">
+          <div className="between">
+            <h2>Gợi ý điểm đến</h2>
+            {p.trips.length > 0 && (
+              <button className="row link" disabled={disabled} onClick={() => p.create(demo())}>
+                Dùng bản mẫu <ArrowRight />
+              </button>
+            )}
+          </div>
+          <div className="places">
+            {destinations.map((d, i) => (
+              <button
+                key={d.name}
+                disabled={disabled}
+                onClick={() => set(i)}
+                aria-label={'Tạo chuyến đi đến ' + d.name}
+              >
+                <img src={d.image} alt={d.description} />
+                <span>{d.name}</span>
+                <i>
+                  <ArrowUpRight />
+                </i>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {form !== -2 && <TripForm p={p} place={destinations[form]} close={() => set(-2)} />}
     </main>
   )
@@ -296,7 +330,7 @@ export default function Page() {
     }
   }, [setError])
   const shared = p.path.startsWith('view/')
-  const t = shared ? p.view : p.trips.find((t) => 'trip/' + t.id === p.path)
+  const t = shared ? p.view : p.detail && 'trip/' + p.detail.id === p.path ? p.detail : undefined
   return (
     <>
       {shared ? (
@@ -318,7 +352,7 @@ export default function Page() {
             {p.offline ? (
               <>
                 <WifiOff />
-                Ngoại tuyến · Chỉ có thể tick checklist
+                {t ? 'Ngoại tuyến · Chỉ có thể tick checklist' : 'Ngoại tuyến'}
               </>
             ) : (
               <>
@@ -363,7 +397,9 @@ export default function Page() {
           {p.loading
             ? 'Đang tải…'
             : p.offline
-              ? 'Chưa có bản ngoại tuyến.'
+              ? shared
+                ? 'Cần kết nối mạng để xem liên kết chia sẻ.'
+                : 'Chưa có bản ngoại tuyến. Hãy kết nối mạng và chọn “Lưu ngoại tuyến” trong chuyến đi.'
               : 'Chuyến đi không khả dụng.'}
           <a className="link" href="#">
             Về trang chủ

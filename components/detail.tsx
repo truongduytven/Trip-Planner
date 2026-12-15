@@ -8,6 +8,8 @@ import {
   Ellipsis,
   Printer,
   Download,
+  CircleCheck,
+  CloudDownload,
   Copy,
   Trash2,
   Archive,
@@ -75,25 +77,53 @@ export default function Detail({ t, p, shared }: { t: Trip; p: Planner; shared: 
     [mode, set] = useState('')
   const close = () => set('')
   const disabled = p.offline || p.busy
+  const saved = p.savedIds.includes(t.id)
   const link = t.token ? location.origin + '/#view/' + t.token : ''
   return (
     <>
       <Printable t={t} />
       <main className="wrap detail">
         <div className="between toolbar">
-          <a href={shared ? '/' : '#'} className="row link">
+          <a
+            href={shared ? '/' : '#'}
+            className="row link"
+            aria-label={shared ? 'Trang chủ' : 'Chuyến đi'}
+          >
             <ArrowLeft />
-            {shared ? 'Trang chủ' : 'Chuyến đi'}
+            <span>{shared ? 'Trang chủ' : 'Chuyến đi'}</span>
           </a>
           <div className="row">
+            {!shared && (
+              <button
+                className="btn ghost save-offline"
+                disabled={disabled || p.loading}
+                title={saved ? 'Gỡ bản ngoại tuyến' : 'Lưu ngoại tuyến'}
+                aria-pressed={saved}
+                onClick={() => {
+                  if (
+                    !saved ||
+                    confirm('Gỡ bản ngoại tuyến khỏi thiết bị này? Chuyến đi vẫn được lưu trên máy chủ.')
+                  )
+                    void p.toggleOffline(t)
+                }}
+              >
+                {saved ? <CircleCheck /> : <CloudDownload />}
+                {saved ? 'Đã lưu ngoại tuyến' : 'Lưu ngoại tuyến'}
+              </button>
+            )}
             <button aria-label="In lịch trình" className="icon" onClick={() => window.print()}>
               <Printer />
             </button>
             {!shared && (
               <>
-                <button className="btn ghost" disabled={disabled} onClick={() => set('share')}>
+                <button
+                  className="btn ghost share-trip"
+                  aria-label="Chia sẻ"
+                  disabled={disabled}
+                  onClick={() => set('share')}
+                >
                   <Share2 />
-                  Chia sẻ
+                  <span>Chia sẻ</span>
                 </button>
                 <button
                   className="icon"

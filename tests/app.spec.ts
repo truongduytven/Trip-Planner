@@ -128,8 +128,128 @@ test('JSON, liên kết chỉ xem, thu hồi, kiểm tra chủ, đồng bộ l�
   await p.locator('.toolbar a').click()
   await expect(p.locator('.tripcard')).toHaveCount(2)
 })
+async function saveOffline(p: Page) {
+  await button(p, 'Lưu ngoại tuyến').click()
+  await expect(button(p, 'Đã lưu ngoại tuyến')).toBeEnabled()
+}
+async function savedTrips(p: Page) {
+  return p.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((db) => db.name === 'TripPlanner')) return []
+    return new Promise<string[]>((resolve, reject) => {
+      const open = indexedDB.open('TripPlanner')
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const db = open.result
+        const keys = db.transaction('trips').objectStore('trips').getAllKeys()
+        keys.onsuccess = () => resolve(keys.result.map(String))
+        db.close()
+      }
+    })
+  })
+}
+test('Danh sách gọn, chỉ tải chi tiết khi mở và chỉ lưu chuyến được chọn', async ({
+  page: p,
+  context,
+}) => {
+  const id = await sample(p)
+  const uri = '/api/trips/' + id
+  await button(p, 'Checklist').click()
+  await p.getByLabel('Tiền mặt và thẻ').check()
+  await expect(button(p, 'Lưu ngoại tuyến')).toBeEnabled()
+  const trip = await (await p.request.get(uri)).json()
+  expect(trip.groups[0].items[1].done).toBe(true)
+  expect(await savedTrips(p)).toEqual([])
+  const calls: string[] = []
+  p.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if (req.method() === 'GET' && path.startsWith('/api/trips')) calls.push(path)
+  })
+  const list = p.waitForResponse('**/api/trips')
+  await p.locator('.toolbar a').click()
+  const [row] = await (await list).json()
+  expect(row).toMatchObject({ id, title: trip.title, people: trip.people })
+  for (const field of ['groups', 'days', 'expenses', 'budget', 'token'])
+    expect(row).not.toHaveProperty(field)
+  const card = p.locator('.tripcard')
+  for (const width of [320, 360, 390, 440]) {
+    await p.setViewportSize({ width, height: 680 })
+    await expect(card).toBeInViewport({ ratio: 1 })
+    await expect(card.locator('.trip-people')).toBeVisible()
+    await fits(p)
+  }
+  expect(calls).toEqual(['/api/trips'])
+  await card.click()
+  await expect(p.locator('.activity')).toHaveCount(5)
+  expect(calls).toEqual(['/api/trips', uri])
+  await saveOffline(p)
+  expect(await savedTrips(p)).toEqual([id])
+  await p.locator('.toolbar a').click()
+  await expect(card.locator('.saved-mark')).toBeVisible()
+  const title = 'Tên mới từ PostgreSQL'
+  expect((await p.request.put(uri, { headers, data: { ...trip, title } })).ok()).toBe(true)
+  calls.length = 0
+  await card.click()
+  await expect(p.locator('main h1')).toHaveText(title)
+  expect(calls).toEqual([uri])
+  await p.locator('.toolbar a').click()
+  await button(p, 'Dùng bản mẫu').click()
+  await expect(p.locator('.activity')).toHaveCount(5)
+  expect(await savedTrips(p)).toEqual([id])
+  await context.setOffline(true)
+  await expect(p.getByText(/Chưa có bản ngoại tuyến/)).toBeVisible()
+  await p.getByText('Về trang chủ').click()
+  await expect(card).toHaveCount(1)
+  await expect(card).toContainText(title)
+  await card.click()
+  await expect(p.locator('main h1')).toHaveText(title)
+  await context.setOffline(false)
+  await expect(button(p, 'Đã lưu ngoại tuyến')).toBeEnabled()
+  p.once('dialog', (dialog) => dialog.accept())
+  await button(p, 'Đã lưu ngoại tuyến').click()
+  await expect(button(p, 'Lưu ngoại tuyến')).toBeEnabled()
+  expect(await savedTrips(p)).toEqual([])
+  expect((await p.request.get(uri)).ok()).toBe(true)
+})
+test('Nâng cấp IndexedDB bỏ bản tự lưu cũ, giữ và đồng bộ lượt tick đang chờ', async ({ page: p }) => {
+  const id = await sample(p)
+  const trip = await (await p.request.get('/api/trips/' + id)).json()
+  const op = {
+    operationId: crypto.randomUUID(),
+    tripId: id,
+    itemId: trip.groups[0].items[1].id,
+    done: true,
+  }
+  await p.evaluate(
+    ({ trip, op }) =>
+      new Promise<void>((resolve, reject) => {
+        // Dexie version 1 maps to IndexedDB version 10.
+        const open = indexedDB.open('TripPlanner', 10)
+        open.onerror = () => reject(open.error)
+        open.onupgradeneeded = () => {
+          const db = open.result
+          db.createObjectStore('trips', { keyPath: 'id' }).add(trip)
+          const ops = db.createObjectStore('ops', { keyPath: 'seq', autoIncrement: true })
+          ops.createIndex('tripId', 'tripId')
+          ops.createIndex('operationId', 'operationId', { unique: true })
+          ops.add(op)
+        }
+        open.onsuccess = () => {
+          open.result.close()
+          resolve()
+        }
+      }),
+    { trip, op },
+  )
+  const sync = p.waitForRequest('**/sync')
+  await p.reload()
+  expect((await sync).postDataJSON()[0]).toMatchObject(op)
+  await expect(button(p, 'Lưu ngoại tuyến')).toBeEnabled()
+  expect(await savedTrips(p)).toEqual([])
+  expect((await (await p.request.get('/api/trips/' + id)).json()).groups[0].items[1].done).toBe(true)
+})
 test('PWA mở offline, lưu tick qua reload và đồng bộ trở lại', async ({ page: p, context }) => {
   const id = await sample(p)
+  await saveOffline(p)
   await p.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
@@ -152,6 +272,7 @@ test('PWA mở offline, lưu tick qua reload và đồng bộ trở lại', asyn
 })
 test('mất phản hồi sau commit, tự gửi lại cùng ID', async ({ page: p, context }) => {
   const id = await sample(p)
+  await saveOffline(p)
   const seen: string[] = []
   await p.route('**/sync', async (route) => {
     seen.push(route.request().postDataJSON()[0].operationId)
@@ -207,7 +328,10 @@ test('thao tác với chi phí, checklist, nhân bản, lưu trữ, tìm và xó
   await expect(p.locator('.tripcard')).toHaveCount(1)
   await expect(p.locator('.tripcard')).not.toContainText('Bản sao')
 })
-test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung đột phiên bản', async ({ page: p }) => {
+test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung đột phiên bản', async ({
+  page: p,
+  browser,
+}) => {
   await p.goto('/')
   await p.locator('header input[type=file]').setInputFiles({
     name: 'sai.json',
@@ -226,6 +350,15 @@ test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung độ
   await expect(p.locator('.banner img')).toHaveAttribute('src', /^data:image/)
   const uri = '/api/trips/' + p.url().split('/').at(-1)
   const old = await (await p.request.get(uri)).json()
+  const [row] = await (await p.request.get('/api/trips')).json()
+  expect(row.cover).toBe(uri + '/cover?v=' + old.revision)
+  const photo = await p.request.get(row.cover)
+  expect(photo.ok()).toBe(true)
+  expect((await photo.body()).toString('base64')).toBe(old.cover.split(',')[1])
+  const stranger = await browser.newPage()
+  await stranger.request.get(new URL('/api/trips', p.url()).href)
+  expect((await stranger.request.get(new URL(row.cover, p.url()).href)).status()).toBe(404)
+  await stranger.close()
   await button(p, 'Thêm hoạt động').click()
   await dialog.getByLabel('Tên hoạt động').fill('Phố cổ Hội An')
   await dialog.getByLabel('Link Google Maps').fill('https://maps.app.goo.gl.example.org/x')

@@ -141,6 +141,10 @@ export const backupSchema = z.object({ version: z.literal(1), trip: tripSchema }
 export type Activity = z.infer<typeof activitySchema>
 export type Plan = z.infer<typeof tripSchema>
 export type Trip = Plan & { id: string; revision: number; token: string | null }
+export type TripSummary = Pick<
+  Trip,
+  'id' | 'title' | 'destination' | 'start' | 'end' | 'timezone' | 'people' | 'cover' | 'archived'
+>
 export type Header = Omit<Plan, 'days' | 'groups' | 'expenses'>
 export function template(overnight: boolean) {
   const groups = [

@@ -512,13 +512,47 @@ textarea {
 .tripcard:hover {
   box-shadow: 0 5px 14px #16302717;
 }
-.tripcard img {
-  width: 100%;
+.trip-photo {
+  position: relative;
   height: 180px;
+  overflow: hidden;
+}
+.tripcard img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
-.tripcard > div {
+.saved-mark {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: white;
+  border: 2px solid white;
+}
+.offline-heading {
+  font-size: clamp(24px, 4vw, 40px);
+}
+.trip-info {
   padding: 18px;
+  min-width: 0;
+}
+.trip-heading svg {
+  display: none;
+}
+.trip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .badge {
   position: absolute;
@@ -550,7 +584,7 @@ textarea {
   height: 16px;
 }
 .tripcard p,
-.tripcard .between,
+.trip-meta,
 .muted,
 small,
 .meta,
@@ -682,6 +716,10 @@ input[type='checkbox'] {
 }
 .toolbar {
   margin: 17px 0;
+}
+.save-offline[aria-pressed='true'] {
+  background: var(--light);
+  opacity: 1;
 }
 .banner {
   min-height: 224px;
@@ -1043,12 +1081,22 @@ td:first-child {
     width: 34px;
   }
   .tools {
-    gap: 11px;
+    gap: 5px;
+  }
+  .tools > button {
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+    border-radius: 50%;
   }
   .import {
+    padding: 0;
     border: 0;
-    padding: 8px;
     background: none;
+  }
+  .import svg {
+    width: 21px;
+    height: 21px;
   }
   .profile span {
     height: 36px;
@@ -1059,25 +1107,36 @@ td:first-child {
     display: none;
   }
   .home {
-    padding-top: 16px;
+    padding-top: 14px;
   }
   .hero {
-    min-height: 278px;
     align-items: center;
     border-radius: 17px;
   }
-  .heroContent {
-    padding: 24px 21px 44px;
+  .home .hero {
+    min-height: clamp(215px, 52vw, 245px);
+  }
+  .home .heroContent {
+    padding: 22px clamp(16px, 5vw, 26px) 36px;
   }
   .hero h1 {
-    font-size: clamp(28px, 7.8vw, 40px);
+    font-size: clamp(25px, 7.8vw, 34px);
     line-height: 1.35;
   }
-  .heroContent p {
+  .home .heroContent p {
     font-size: 14px;
-    max-width: 247px;
-    margin: 8px 0 21px;
-    line-height: 1.6;
+    text-wrap: balance;
+    margin: 6px 0 17px;
+    line-height: 1.55;
+  }
+  .home[data-has-trips='true'] .hero {
+    min-height: clamp(164px, 43vw, 200px);
+  }
+  .home[data-has-trips='true'] .heroContent p {
+    display: none;
+  }
+  .home[data-has-trips='true'] .terra {
+    margin-top: 16px;
   }
   .hero:after {
     background:
@@ -1112,8 +1171,28 @@ td:first-child {
     padding: 0 6px;
     font-size: 11px;
   }
+  .filters {
+    margin: 16px 0 14px;
+    min-height: 0;
+  }
+  .filters .tabs {
+    height: 54px;
+    margin-top: 3px;
+  }
+  .filters .tabs button {
+    font-size: clamp(13px, 3.65vw, 15px);
+    padding-inline: 2px;
+  }
   .filters .tabs svg {
     display: none;
+  }
+  .search input[type='search'] {
+    font-size: 16px;
+    height: 46px;
+    padding-left: 42px;
+  }
+  .search input::placeholder {
+    font-size: 14px;
   }
   .empty {
     padding: 20px 14px;
@@ -1140,17 +1219,19 @@ td:first-child {
     font-size: 23px;
   }
   #explore {
-    margin-top: 24px;
+    margin-top: 18px;
   }
-  #explore .link {
-    font-size: 12px;
-    gap: 3px;
+  #explore .link,
+  .empty .link {
+    min-height: 44px;
+    font-size: 13px;
+    gap: 5px;
   }
   .places {
-    margin-top: 14px;
+    margin-top: 10px;
   }
   .places button {
-    aspect-ratio: 1/1;
+    aspect-ratio: 1.22;
     border-radius: 13px;
     padding: 12px;
   }
@@ -1165,7 +1246,77 @@ td:first-child {
     width: 16px;
   }
   .tripgrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 0;
+    gap: 12px;
+  }
+  .tripcard {
+    display: grid;
+    grid-template-columns: clamp(90px, 28vw, 135px) minmax(0, 1fr);
+    align-items: stretch;
+    gap: clamp(11px, 3.5vw, 16px);
+    padding: 10px;
+    border-radius: 16px;
+  }
+  .trip-photo {
+    height: auto;
+    min-height: 116px;
+    border-radius: 10px;
+  }
+  .saved-mark {
+    right: 6px;
+    top: 6px;
+    width: 25px;
+    height: 25px;
+  }
+  .trip-info {
+    align-self: center;
+    padding: 2px 2px 2px 0;
+  }
+  .trip-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .trip-heading h3 {
+    font-size: clamp(16px, 4.6vw, 19px);
+  }
+  .trip-heading svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    color: var(--forest);
+  }
+  .tripcard p,
+  .trip-meta {
+    font-size: 13px;
+    color: #52675e;
+  }
+  .tripcard p {
+    margin: 5px 0;
+  }
+  .trip-meta {
+    justify-content: flex-start;
+    gap: 10px 14px;
+  }
+  .tripcard .row {
+    gap: 6px;
+  }
+  .trip-dates {
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+  .tripcard .badge {
+    position: static;
+    background: var(--light);
+    color: var(--forest);
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  .trip-people {
+    color: var(--forest);
+    font-size: 12px;
   }
   .modal,
   .modal.wide {
@@ -1205,6 +1356,29 @@ td:first-child {
   }
   .toolbar {
     margin: 10px 0;
+    gap: 0;
+  }
+  .toolbar > div {
+    gap: 0;
+  }
+  .toolbar:has(.save-offline) a span,
+  .share-trip span {
+    display: none;
+  }
+  .toolbar:has(.save-offline) a,
+  .toolbar .icon,
+  .toolbar .share-trip {
+    flex: none;
+    width: clamp(35px, calc(20vw - 30px), 44px);
+    height: 44px;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+  .save-offline {
+    padding: 8px;
+    font-size: clamp(12px, 3.55vw, 14px);
   }
   .layout {
     margin-top: 14px;
@@ -1337,6 +1511,105 @@ td:first-child {
   }
   #explore h2 {
     font-size: 21px;
+  }
+}
+@media (max-width: 360px) {
+  .trip-meta {
+    column-gap: 8px;
+  }
+  .tripcard .badge {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .tripcard .row {
+    gap: 4px;
+  }
+  .tripcard p,
+  .trip-meta {
+    font-size: 12px;
+  }
+}
+@media (max-width: 340px) {
+  .wrap {
+    width: calc(100% - 24px);
+  }
+  .filters .tabs button:not(.active) span {
+    display: none;
+  }
+  .tripcard {
+    grid-template-columns: 27% minmax(0, 1fr);
+    gap: 9px;
+    padding: 8px;
+  }
+  .trip-photo {
+    min-height: 108px;
+  }
+  .places span {
+    font-size: 17px;
+  }
+  .places i {
+    width: 22px;
+    height: 22px;
+  }
+  #explore .link {
+    font-size: 12px;
+  }
+  #explore h2 {
+    font-size: 20px;
+  }
+}
+@media (max-width: 300px) {
+  .toolbar:has(.save-offline) {
+    flex-wrap: wrap;
+  }
+  .toolbar:has(.save-offline) > div {
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-size: 18px;
+  }
+  .brand img {
+    width: 26px;
+  }
+  header .tools {
+    gap: 0;
+  }
+  header .tools > button {
+    width: 36px;
+  }
+  .home .heroContent {
+    padding-inline: 12px;
+  }
+  .home .hero h1 {
+    font-size: clamp(18px, 8.6vw, 25px);
+  }
+  .search input::placeholder {
+    font-size: 12px;
+  }
+  .filters .tabs button {
+    font-size: 12px;
+    padding-inline: 0;
+  }
+  .filters .tabs button span,
+  .empty img {
+    display: none;
+  }
+  .tripcard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trip-photo {
+    height: 100px;
+    min-height: 0;
+  }
+  .trip-info {
+    padding: 2px 4px;
+  }
+  #explore .between {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .places {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media print {

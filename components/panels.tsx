@@ -54,6 +54,7 @@ export function Checklist({ t, p }: PanelProps) {
               <label className="check">
                 <input
                   type="checkbox"
+                  disabled={p.busy || p.loading || (p.offline && !p.savedIds.includes(t.id))}
                   checked={item.done}
                   onChange={(e) => p.tick(t, item.id, e.target.checked)}
                 />

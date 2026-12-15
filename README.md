@@ -52,8 +52,10 @@ Mỗi lần chạy tạo một chuyến mẫu mới. Mở URL dùng một lần 
 - Khi đổi thiết bị hoặc chuyển từ localhost sang tên miền thật, **Xuất JSON** từng chuyến rồi **Nhập JSON** ở nơi mới. Bản sao gồm lịch, ghi chú, bìa, trạng thái lưu trữ, checklist và chi phí. Schema phiên bản 1 được kiểm tra bằng Zod. Bản nhập có ID chuyến mới và không mang theo cookie hay link chia sẻ. Bảo quản file như dữ liệu cá nhân.
 - Xóa cookie có thể làm mất quyền chỉnh sửa. Không có đăng nhập Google hay chức năng khôi phục phiên. Dữ liệu trong IndexedDB vẫn có thể được đọc từ cùng hồ sơ trình duyệt. Tránh dùng chung hồ sơ trên máy công cộng.
 - Liên kết chỉ xem dùng mã ngẫu nhiên riêng. API công khai chỉ trả về thông tin chuyến, bìa và lịch trình, gồm địa chỉ, tọa độ và Maps. Thu hồi chặn lần truy cập tiếp theo, không thể xóa thông tin người khác đã xem hoặc lưu.
-- Trên HTTPS hoặc localhost, mở bản production khi có mạng, chờ tải xong rồi chọn cài ứng dụng hoặc thêm vào màn hình chính từ menu trình duyệt. Service worker lưu giao diện và tài nguyên tĩnh. API cá nhân không đi vào Cache Storage. Dexie lưu dữ liệu chuyến của chủ trong IndexedDB. Link chỉ xem yêu cầu mạng để kiểm tra thu hồi.
-- Ngoại tuyến có thể đọc lịch và tick checklist. Mỗi thao tác có UUID ổn định. Bản ghi thay đổi và hàng đợi được ghi cùng transaction IndexedDB. Mở ứng dụng khi có mạng để gửi lại. Nếu lỗi, thao tác vẫn chờ và ứng dụng thử lại mỗi 20 giây khi đang mở. Cặp khóa `(trip_id, operation_id)` đảm bảo không áp dụng trùng. Khi lỗi kéo dài, kiểm tra mạng, phiên và sự tồn tại của mục trước khi thử lại.
+- Có mạng, trang chủ lấy thông tin thẻ từ PostgreSQL qua `GET /api/trips`. Mỗi lần mở chuyến, kể cả chuyến đã lưu ngoại tuyến, ứng dụng gọi `GET /api/trips/:id`. Ảnh bìa tải lên dùng `GET /api/trips/:id/cover` có kiểm tra chủ sở hữu. Các chuyến thông thường chỉ tồn tại trong bộ nhớ trang khi sử dụng. Tick checklist gửi thẳng lên máy chủ.
+- Trên HTTPS hoặc localhost, mở bản production khi có mạng, chờ tải xong rồi chọn cài ứng dụng hoặc thêm vào màn hình chính từ menu trình duyệt. Service worker lưu giao diện và tài nguyên tĩnh. API cá nhân không đi vào Cache Storage. Link chỉ xem yêu cầu mạng để kiểm tra thu hồi.
+- Muốn dùng một chuyến khi mất mạng, chọn **Lưu ngoại tuyến** trên thanh công cụ của chuyến đó. Dexie lưu một bản sao cùng ID trong IndexedDB của thiết bị, bỏ mã chia sẻ. Bản sao được cập nhật khi mở hoặc sửa chuyến lúc có mạng. Bấm **Đã lưu ngoại tuyến** và xác nhận để gỡ bản trên máy sau khi đồng bộ xong. Bản trên PostgreSQL vẫn được giữ. Khi nâng cấp từ phiên bản tự lưu tất cả chuyến, ứng dụng dọn bộ nhớ đệm cũ, giữ hàng đợi checklist. Hãy chọn lại những chuyến cần dùng ngoại tuyến.
+- Khi mất mạng, chỉ các chuyến đã chọn mới hiện trên trang chủ. Có thể đọc lịch và tick checklist. Mỗi thao tác có UUID ổn định. Bản ghi thay đổi và hàng đợi được ghi cùng transaction IndexedDB. Mở ứng dụng khi có mạng để gửi lại. Nếu lỗi, thao tác vẫn chờ và ứng dụng thử lại mỗi 20 giây khi đang mở. Cặp khóa `(trip_id, operation_id)` đảm bảo không áp dụng trùng. Khi lỗi kéo dài, kiểm tra mạng, phiên và sự tồn tại của mục trước khi thử lại.
 - Tạo và sửa lịch, quản lý nhóm, chi phí và chia sẻ cần mạng. Khả năng chỉ đường ngoại tuyến tùy Google Maps. Bìa tải lên được thu nhỏ tối đa 1440 px và lưu dạng dữ liệu ảnh trong PostgreSQL. Ảnh qua URL HTTPS có thể không tải khi ngoại tuyến. Giới hạn mỗi chuyến là 366 ngày, 250 hoạt động/ngày, 3,5 MB cho một yêu cầu ghi và 1,5 triệu ký tự cho bìa.
 
 ## Kiểm tra
@@ -115,7 +117,7 @@ Các file nằm ở `db/migrations/NNN_ten.sql`. Mỗi file được chạy tron
 | `app/api/[[...path]]/route.ts` | Phiên khách, quyền, lưu, chia sẻ và đồng bộ |
 | `lib/trip.ts` | Schema, lịch, cảnh báo, Maps, chi phí và mẫu |
 | `lib/db.ts`, `db/` | PostgreSQL, migration và seed |
-| `lib/client.ts`, `public/sw.js` | Trạng thái, IndexedDB, hàng đợi và bộ nhớ đệm |
+| `lib/client.ts`, `lib/offline.ts`, `public/sw.js` | Trạng thái, IndexedDB, hàng đợi và bộ nhớ đệm |
 | `tests/` | Vitest và Playwright |
 
 ## Hình ảnh

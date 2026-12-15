@@ -63,15 +63,20 @@ async function handle(req: NextRequest) {
       try {
         owner = await guest(c, secret || '')
       } catch (e) {
-        if (!(e instanceof Failure) || method !== 'GET' || param) throw e
+        const startSession = (!param && method === 'GET') || (param === 'claim' && method === 'POST')
+        if (!(e instanceof Failure) || !startSession) throw e
         secret = token()
         owner = await newGuest(c, secret)
       }
       if (!param && method === 'GET') {
-        // Fetch changed documents individually so multiple uploaded covers never share a response.
+        // Keep uploaded photos out of the list payload. Each photo has its own owner check.
         return (
           await c.query(
-            'SELECT t.id,t.revision, s.token FROM trips t LEFT JOIN share_links s ON s.trip_id=t.id WHERE owner_id=$1 ORDER BY start_date',
+            `SELECT id, title, destination, start_date::text AS start, end_date::text AS end,
+                    timezone, people, archived,
+                    CASE WHEN cover LIKE 'data:%' THEN '/api/trips/' || id || '/cover?v=' || revision
+                         ELSE cover END AS cover
+               FROM trips WHERE owner_id=$1 ORDER BY start_date, updated_at DESC`,
             [owner],
           )
         ).rows
@@ -89,6 +94,18 @@ async function handle(req: NextRequest) {
         return (await loadTrips(c, owner, rows[0].trip_id))[0]
       }
       const id = z.uuid().parse(param)
+      if (action === 'cover' && method === 'GET') {
+        const { rows } = await c.query('SELECT cover FROM trips WHERE owner_id=$1 AND id=$2', [
+          owner,
+          id,
+        ])
+        const cover: string | undefined = rows[0]?.cover
+        const prefix = cover?.match(/^data:(image\/(?:png|jpeg|webp));base64,/)
+        if (!cover || !prefix) throw new Failure()
+        return new NextResponse(Buffer.from(cover.slice(prefix[0].length), 'base64'), {
+          headers: { ...headers, 'Content-Type': prefix[1], 'X-Content-Type-Options': 'nosniff' },
+        })
+      }
       if (!action && method === 'PUT') {
         const p = tripSchema.safeParse(body)
         if (!p.success) throw p.error
@@ -123,7 +140,7 @@ async function handle(req: NextRequest) {
       }
       return (await loadTrips(c, owner, id))[0]
     })
-    const res = NextResponse.json(result, { headers })
+    const res = result instanceof NextResponse ? result : NextResponse.json(result, { headers })
     res.cookies.set(cookie, secret!, {
       httpOnly: true,
       secure: req.nextUrl.protocol === 'https:' || req.headers.get('x-forwarded-proto') === 'https',
