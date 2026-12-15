@@ -41,6 +41,7 @@ import {
   mapLinks,
   moveActivity,
   clock,
+  minutes,
   timeline,
   hour,
   fmt,
@@ -143,6 +144,7 @@ function Card({
   open,
   lock,
   useArrival,
+  insertAfter,
   manage,
   shared,
 }: {
@@ -153,6 +155,7 @@ function Card({
   open: Close
   lock: Close
   useArrival: Close
+  insertAfter?: Close
   manage: Close
   shared: boolean
 }) {
@@ -241,21 +244,47 @@ function Card({
         {!shared && a.notes && <p className="notes">{a.notes}</p>}
         <Links a={a} prev={prev} />
       </div>
+      {insertAfter && (
+        <div className="insert-slot">
+          <button
+            className="insert-activity"
+            type="button"
+            title={'Thêm hoạt động sau ' + a.name}
+            aria-label={'Thêm hoạt động sau ' + a.name}
+            disabled={readonly}
+            onClick={insertAfter}
+          >
+            <Plus />
+          </button>
+        </div>
+      )}
     </article>
   )
 }
 function Edit({
   activity,
+  between,
   close,
   submit,
   busy,
 }: {
   activity?: Activity
+  between?: { prev: Activity; next: Activity }
   close: Close
   submit: (v: Activity) => void
   busy: boolean
 }) {
-  const [a, set] = useState(activity ?? emptyActivity),
+  const [a, set] = useState(() => {
+      if (activity) return activity
+      const draft = emptyActivity()
+      if (between) {
+        const end = minutes(between.prev.start) + between.prev.duration
+        const available = minutes(between.next.start) - between.next.travel - end
+        draft.start = end < 1440 ? clock(end) : ''
+        if (available > 0) draft.duration = Math.min(available, draft.duration)
+      }
+      return draft
+    }),
     [error, warn] = useState('')
   function update(patch: Partial<Activity>) {
     set({ ...a, ...patch })
@@ -263,7 +292,7 @@ function Edit({
   return (
     <Modal close={close} title={activity ? 'Sửa hoạt động' : 'Thêm hoạt động'} wide>
       <form
-        className="stack"
+        className={between ? 'stack quick-insert' : 'stack'}
         onSubmit={(e) => {
           e.preventDefault()
           if (!validMap(a.maps.trim()))
@@ -274,6 +303,17 @@ function Edit({
           submit(v.data)
         }}
       >
+        {between && (
+          <div className="insert-context row">
+            <span className="ellipsis" title={between.prev.name}>
+              Sau {between.prev.name}
+            </span>
+            <ArrowRight />
+            <span className="ellipsis" title={between.next.name}>
+              Trước {between.next.name}
+            </span>
+          </div>
+        )}
         <label>
           Tên hoạt động hoặc địa điểm
           <input
@@ -331,51 +371,58 @@ function Edit({
             onChange={(e) => update({ travel: +e.target.value })}
           />
         </label>
-        <label>
-          Địa chỉ
-          <input
-            maxLength={500}
-            value={a.address}
-            onChange={(e) => update({ address: e.target.value })}
-          />
-        </label>
-        <label>
-          Tọa độ (nếu có)
-          <input
-            value={a.coords}
-            placeholder="11.943, 108.442"
-            onChange={(e) => update({ coords: e.target.value })}
-          />
-        </label>
-        <label>
-          Link Google Maps
-          <input
-            type="url"
-            value={a.maps}
-            placeholder="https://maps.app.goo.gl/…"
-            onChange={(e) => update({ maps: e.target.value })}
-          />
-        </label>
-        <small>Chỉ đường dùng tọa độ hoặc tên và địa chỉ. Link gốc dùng để mở địa điểm.</small>
-        <label>
-          Chi phí dự kiến (₫)
-          <input
-            type="number"
-            min={0}
-            max={99999999999}
-            placeholder="0"
-            value={a.cost || ''}
-            onChange={(e) => update({ cost: +e.target.value })}
-          />
-        </label>
-        <label>
-          Ghi chú riêng
-          <textarea
-            maxLength={5000}
-            value={a.notes}
-            onChange={(e) => update({ notes: e.target.value })}
-          />
-        </label>
+        <details open={!between}>
+          <summary className="link" hidden={!between}>
+            Địa chỉ, bản đồ, chi phí và ghi chú
+          </summary>
+          <div className="stack">
+            <label>
+              Địa chỉ
+              <input
+                maxLength={500}
+                value={a.address}
+                onChange={(e) => update({ address: e.target.value })}
+              />
+            </label>
+            <label>
+              Tọa độ (nếu có)
+              <input
+                value={a.coords}
+                placeholder="11.943, 108.442"
+                onChange={(e) => update({ coords: e.target.value })}
+              />
+            </label>
+            <label>
+              Link Google Maps
+              <input
+                type="url"
+                value={a.maps}
+                placeholder="https://maps.app.goo.gl/…"
+                onChange={(e) => update({ maps: e.target.value })}
+              />
+            </label>
+            <small>Chỉ đường dùng tọa độ hoặc tên và địa chỉ. Link gốc dùng để mở địa điểm.</small>
+            <label>
+              Chi phí dự kiến (₫)
+              <input
+                type="number"
+                min={0}
+                max={99999999999}
+                placeholder="0"
+                value={a.cost || ''}
+                onChange={(e) => update({ cost: +e.target.value })}
+              />
+            </label>
+            <label>
+              Ghi chú riêng
+              <textarea
+                maxLength={5000}
+                value={a.notes}
+                onChange={(e) => update({ notes: e.target.value })}
+              />
+            </label>
+          </div>
+        </details>
         {error && <p className="warning">{error}</p>}
         <Actions busy={busy} label={activity ? 'Lưu thay đổi' : 'Thêm hoạt động'} />
       </form>
@@ -544,6 +591,15 @@ export default function Schedule({
               shared={shared}
               time={times[i]}
               readonly={readonly}
+              insertAfter={
+                !shared && !p.offline && i < items.length - 1
+                  ? () => {
+                      p.setToast('')
+                      pick(i)
+                      show('insert')
+                    }
+                  : undefined
+              }
               open={() => {
                 pick(i)
                 show('info')
@@ -564,14 +620,17 @@ export default function Schedule({
           ))}
         </SortableContext>
       </div>
-      {(mode === 'add' || mode === 'edit') && (
+      {(mode === 'add' || mode === 'edit' || mode === 'insert') && (
         <Edit
           activity={mode === 'edit' ? a : undefined}
+          between={mode === 'insert' ? { prev: a, next: items[pos + 1] } : undefined}
           close={close}
           busy={readonly}
-          submit={(v) =>
-            change(mode === 'edit' ? items.map((it) => (it === a ? v : it)) : [...items, v])
-          }
+          submit={(v) => {
+            if (mode === 'edit') return change(items.map((it) => (it === a ? v : it)))
+            const at = mode === 'insert' ? pos + 1 : items.length
+            return change([...items.slice(0, at), v, ...items.slice(at)])
+          }}
         />
       )}
       {mode === 'info' && a && (

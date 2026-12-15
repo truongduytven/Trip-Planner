@@ -63,6 +63,16 @@
   .activity .when {
     animation: retime 245ms var(--ease-out);
   }
+  .insert-activity {
+    transition:
+      opacity 140ms,
+      scale 180ms var(--ease-out);
+  }
+  .insert-activity svg {
+    transition:
+      color 140ms,
+      background-color 140ms;
+  }
   .activity .event {
     transition:
       box-shadow 180ms,

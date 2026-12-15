@@ -842,6 +842,7 @@ progress::-webkit-progress-value {
   text-decoration: underline;
 }
 .activity {
+  --rail-x: 94px;
   display: grid;
   position: relative;
   grid-template-columns: 60px 37px minmax(0, 1fr);
@@ -851,7 +852,7 @@ progress::-webkit-progress-value {
 .activity:before {
   content: '';
   position: absolute;
-  left: 93px;
+  left: calc(var(--rail-x) - 1px);
   top: 0;
   bottom: 0;
   width: 1px;
@@ -866,6 +867,64 @@ progress::-webkit-progress-value {
 }
 .activity:only-of-type:before {
   display: none;
+}
+.insert-slot {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--rail-x) - 22px);
+  top: 76px;
+  bottom: -39px;
+  width: 44px;
+  display: grid;
+  place-items: center;
+}
+.insert-activity {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--forest);
+}
+.insert-activity svg {
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid #9ebcaf;
+  stroke-width: 2.4;
+  box-shadow:
+    0 0 0 4px var(--paper),
+    0 3px 9px #184f4026;
+}
+.insert-activity:is(:hover, :focus-visible) svg {
+  color: white;
+  background: var(--forest);
+  border-color: var(--forest);
+}
+.day-content:has(.drag) .insert-slot {
+  visibility: hidden;
+}
+@media (hover: hover) and (pointer: fine) {
+  .insert-slot:not(:hover, :focus-within) .insert-activity {
+    opacity: 0;
+    scale: 0.75;
+  }
+}
+.insert-context {
+  font-size: 13px;
+  color: var(--forest);
+  background: var(--light);
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.quick-insert {
+  gap: 12px;
+}
+.quick-insert summary {
+  padding-block: 9px;
+  font-size: 13px;
 }
 .type {
   position: relative;
@@ -1410,14 +1469,29 @@ td:first-child {
     padding: 13px 17px;
   }
   .activity {
+    --rail-x: 22px;
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 10px;
     padding-top: 14px;
   }
   .activity:before {
-    left: 21px;
     top: 75px;
     bottom: -13px;
+  }
+  .insert-slot {
+    top: 94px;
+    bottom: -13px;
+  }
+  .insert-context {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .insert-context svg {
+    display: none;
+  }
+  .quick-insert {
+    gap: 8px;
   }
   .activity:last-of-type:before {
     display: none;
