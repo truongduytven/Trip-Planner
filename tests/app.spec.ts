@@ -1,0 +1,388 @@
+import { test, expect, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function sample(p: Page) {
+  await p.goto('/')
+  await button(p, 'Dùng bản mẫu Đà Lạt').click()
+  await expect(p.locator('.activity')).toHaveCount(5)
+  return p.url().split('/').at(-1)!
+}
+const headers = { 'X-Trip-Client': '1', 'Content-Type': 'application/json' }
+async function fits(p: Page) {
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    p.viewportSize()!.width,
+  )
+}
+test('360 px · tạo trong ngày, nhiều ngày, tên dài, lưu hoạt động', async ({ page: p }) => {
+  await p.setViewportSize({ width: 360, height: 780 })
+  await p.goto('/')
+  const title = 'Đà Lạt cùng đại gia đình mùa hoa mai anh đào và cẩm tú cầu ở thung lũng tình yêu'
+  for (const n of [1, 3]) {
+    await button(p, 'Tạo chuyến đi').click()
+    const modal = p.getByRole('dialog')
+    await modal.getByLabel('Tên chuyến đi').fill(title)
+    await modal.getByLabel('Điểm đến').fill('Đà Lạt')
+    await modal.getByRole('combobox', { name: 'Thời gian' }).click()
+    await p.getByRole('option', { name: n === 1 ? 'Trong ngày' : '3 ngày 2 đêm' }).click()
+    await modal.getByRole('button', { name: 'Tạo chuyến đi' }).click()
+    await expect(p.locator('.days button')).toHaveCount(n)
+    await expect(p.locator('main h1')).toHaveText(title)
+    await fits(p)
+    await button(p, 'Thêm hoạt động').click()
+    await modal.getByLabel('Tên hoạt động').fill(title)
+    await modal.getByLabel('Khóa giờ').check()
+    await modal.getByRole('button', { name: 'Thêm hoạt động' }).click()
+    await expect(p.locator('.locked')).toHaveCount(1)
+    await fits(p)
+    await p.locator('.toolbar a').click()
+    await expect(p.locator('.tripcard')).toHaveCount(n === 1 ? 1 : 2)
+    await fits(p)
+  }
+  await p.setViewportSize({ width: 1300, height: 920 })
+  await p.locator('.tripcard').first().click()
+  await fits(p)
+})
+test('Đà Lạt · xem trước, mở khóa, kéo thả sang ngày khác, xử lý thu hẹp lịch', async ({ page: p }) => {
+  await sample(p)
+  await expect(p.getByText(/Đến dự kiến 09:10/)).toBeVisible()
+  await expect(p.getByText('Trễ 10 phút', { exact: true })).toBeVisible()
+  await button(p, 'Dời các mục sau').click()
+  await expect(p.getByRole('dialog').getByText('Trễ 10 phút')).toBeVisible()
+  await button(p, 'Hủy').click()
+  await button(p, 'Mở khóa giờ').first().click()
+  await expect(p.locator('.locked')).toHaveCount(1)
+  await button(p, 'Dời các mục sau').click()
+  await button(p, 'Áp dụng').click()
+  await expect(p.locator('.when b').nth(1)).toHaveText('09:10')
+  const source = await p.locator('.handle').first().boundingBox()
+  const target = p.locator('.days button').nth(1)
+  const box = await target.boundingBox()
+  await p.mouse.move(source!.x + 16, source!.y + 15)
+  await p.mouse.down()
+  await p.mouse.move(box!.x + 34, box!.y + 15, { steps: 25 })
+  await expect(target).toHaveClass('over')
+  await p.mouse.up()
+  await expect(p.locator('.activity')).toHaveCount(4)
+  await expect(p.locator('.eventTitle').last()).toContainText('Bánh mì')
+  await expect(p.locator('.handle').first()).toBeEnabled()
+  await p.reload()
+  await p.locator('.days button').nth(1).click()
+  await expect(p.locator('.eventTitle').last()).toContainText('Bánh mì')
+  await button(p, 'Quản lý chuyến đi').click()
+  await button(p, 'Chỉnh sửa chuyến đi').click()
+  await p.getByRole('combobox', { name: 'Thời gian' }).click()
+  await p.getByRole('option', { name: 'Trong ngày' }).click()
+  await expect(p.locator('.warning').getByRole('combobox')).toHaveCount(4)
+  const selects = await p.locator('.warning').getByRole('combobox').all()
+  for (const select of selects) {
+    await select.click()
+    await p.getByRole('option', { name: /Chuyển đến/ }).click()
+  }
+  await button(p, 'Lưu thay đổi').click()
+  await expect(p.locator('.days button')).toHaveCount(1)
+  await expect(p.locator('.activity')).toHaveCount(8)
+})
+test('JSON, liên kết chỉ xem, thu hồi, kiểm tra chủ, đồng bộ lặp', async ({ page: p, browser }) => {
+  const id = await sample(p)
+  const trip = await (await p.request.get('/api/trips/' + id)).json()
+  const stranger = await browser.newPage()
+  await stranger.goto(new URL('/', p.url()).href)
+  await expect(button(stranger, 'Tạo chuyến đi')).toBeEnabled()
+  for (const method of ['GET', 'PUT', 'DELETE']) {
+    const res = await stranger.request.fetch(new URL('/api/trips/' + id, p.url()).href, {
+      method,
+      headers,
+      ...(method === 'PUT' ? { data: trip } : method === 'DELETE' ? { data: {} } : {}),
+    })
+    expect(res.status()).toBe(404)
+  }
+  const op = { operationId: crypto.randomUUID(), itemId: trip.groups[0].items[1].id, done: true }
+  for (let i = 0; i < 2; i++) {
+    const r = await p.request.post('/api/trips/' + id + '/sync', { headers, data: [op] })
+    expect((await r.json()).revision).toBe(2)
+  }
+  await button(p, 'Chia sẻ').click()
+  await button(p, 'Bật liên kết chỉ xem').click()
+  const url = await p.getByLabel('Liên kết chỉ xem').inputValue()
+  const publicPath = '/api/view/' + url.split('/').at(-1)
+  const body = await (await p.request.get(publicPath)).text()
+  for (const field of ['notes', 'cost', 'expenses', 'budget', 'groups', 'token'])
+    expect(body).not.toContain('"' + field + '"')
+  await stranger.goto(url)
+  await expect(stranger.locator('.activity')).toHaveCount(5)
+  await expect(stranger.getByText('Checklist')).toHaveCount(0)
+  await button(p, 'Thu hồi liên kết').click()
+  await expect(button(p, 'Bật liên kết chỉ xem')).toBeVisible()
+  expect((await p.request.get(publicPath)).status()).toBe(404)
+  await stranger.close()
+  await button(p, 'Đóng').click()
+  const download = p.waitForEvent('download')
+  await button(p, 'Xuất JSON').click()
+  const buffer = await readFile(await (await download).path())
+  expect(JSON.parse(buffer.toString()).trip.token).toBeUndefined()
+  await p
+    .locator('header input[type=file]')
+    .setInputFiles({ name: 'test.json', mimeType: 'application/json', buffer })
+  await expect(p).not.toHaveURL(new RegExp(id + '$'))
+  await expect(p.locator('.activity')).toHaveCount(5)
+  await p.locator('.toolbar a').click()
+  await expect(p.locator('.tripcard')).toHaveCount(2)
+})
+test('PWA mở offline, lưu tick qua reload và đồng bộ trở lại', async ({ page: p, context }) => {
+  const id = await sample(p)
+  await p.evaluate(async () => {
+    await navigator.serviceWorker.ready
+  })
+  await p.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await p.reload()
+  await expect(p.getByText(/Ngoại tuyến/)).toBeVisible()
+  await expect(p.locator('.activity')).toHaveCount(5)
+  await expect(button(p, 'Thêm hoạt động')).toBeDisabled()
+  await button(p, 'Checklist').click()
+  await p.getByLabel('Tiền mặt và thẻ').click()
+  await expect(p.getByText('1 thay đổi')).toBeVisible()
+  await p.reload()
+  await button(p, 'Checklist').click()
+  await expect(p.getByLabel('Tiền mặt và thẻ')).toBeChecked()
+  await context.setOffline(false)
+  await expect(p.getByText('1 thay đổi')).toHaveCount(0)
+  const r = await (await p.request.get('/api/trips/' + id)).json()
+  expect(r.groups[0].items[1].done).toBe(true)
+})
+test('mất phản hồi sau commit, tự gửi lại cùng ID', async ({ page: p, context }) => {
+  const id = await sample(p)
+  const seen: string[] = []
+  await p.route('**/sync', async (route) => {
+    seen.push(route.request().postDataJSON()[0].operationId)
+    if (seen.length === 1) {
+      await route.fetch()
+      await route.abort()
+    } else await route.continue()
+  })
+  await button(p, 'Checklist').click()
+  await p.getByLabel('Tiền mặt và thẻ').check()
+  await expect(p.locator('.toast.fail')).toBeVisible()
+  await expect(p.getByText('1 thay đổi')).toBeVisible()
+  await context.setOffline(true)
+  await expect(p.getByText(/Ngoại tuyến/)).toBeVisible()
+  await context.setOffline(false)
+  await expect(p.getByText('1 thay đổi')).toHaveCount(0)
+  expect(seen.length).toBe(2)
+  expect(seen[0]).toBe(seen[1])
+  const r = await (await p.request.get('/api/trips/' + id)).json()
+  expect(r.revision).toBe(2)
+  expect(r.groups[0].items[1].done).toBe(true)
+})
+test('thao tác với chi phí, checklist, nhân bản, lưu trữ, tìm và xóa', async ({ page: p }) => {
+  const id = await sample(p)
+  await button(p, 'Chi phí').click()
+  await button(p, 'Thêm khoản').click()
+  await p.getByLabel('Tên khoản chi').fill('Vé vào cửa')
+  await p.getByLabel('Thực tế (₫)').fill('50000')
+  await button(p, 'Lưu thay đổi').click()
+  await expect(p.getByText('125.000 ₫', { exact: true })).toBeVisible()
+  await button(p, 'Checklist').click()
+  await button(p, 'Thêm nhóm').click()
+  await p.getByLabel('Tên nhóm').fill('Dự phòng')
+  await button(p, 'Thêm').click()
+  await button(p, 'Thêm mục').last().click()
+  await p.getByLabel('Tên mục').fill('Áo mưa')
+  await button(p, 'Thêm').click()
+  await expect(p.getByLabel('Áo mưa')).toBeVisible()
+  await button(p, 'Quản lý chuyến đi').click()
+  await button(p, 'Nhân bản').click()
+  await expect(p).not.toHaveURL(new RegExp(id + '$'))
+  await expect(p.locator('main h1')).toContainText('Bản sao')
+  await button(p, 'Quản lý chuyến đi').click()
+  await button(p, 'Lưu trữ').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await p.locator('.toolbar a').click()
+  await p.getByRole('button', { name: /Đã lưu trữ/ }).click()
+  await p.getByLabel('Tìm chuyến đi').fill('bản sao')
+  await p.locator('.tripcard').click()
+  await button(p, 'Quản lý chuyến đi').click()
+  p.once('dialog', (dialog) => dialog.accept())
+  await button(p, 'Xóa chuyến đi').click()
+  await expect(p.locator('.tripcard')).toHaveCount(1)
+  await expect(p.locator('.tripcard')).not.toContainText('Bản sao')
+})
+test('ảnh tải lên, JSON sai schema, URL Maps, chế độ in và xung đột phiên bản', async ({ page: p }) => {
+  await p.goto('/')
+  await p.locator('header input[type=file]').setInputFiles({
+    name: 'sai.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"trip":{}}'),
+  })
+  await expect(p.locator('.toast.fail')).toContainText('JSON không hợp lệ')
+  await button(p, 'Bỏ qua').click()
+  await button(p, 'Tạo chuyến đi đến Hội An').click()
+  const dialog = p.getByRole('dialog')
+  await dialog.locator('input[type=file]').setInputFiles('public/images/dalat.webp')
+  await expect(dialog.getByAltText('Ảnh đã tải')).toBeVisible()
+  await dialog.getByText('Tạo chuyến đi', { exact: true }).last().click()
+  await expect(p.locator('main h1')).toHaveText('Khám phá Hội An')
+  await p.reload()
+  await expect(p.locator('.banner img')).toHaveAttribute('src', /^data:image/)
+  const uri = '/api/trips/' + p.url().split('/').at(-1)
+  const old = await (await p.request.get(uri)).json()
+  await button(p, 'Thêm hoạt động').click()
+  await dialog.getByLabel('Tên hoạt động').fill('Phố cổ Hội An')
+  await dialog.getByLabel('Link Google Maps').fill('https://maps.app.goo.gl.example.org/x')
+  await button(p, 'Thêm hoạt động').last().click()
+  await expect(dialog.locator('.warning')).toBeVisible()
+  const short = 'https://maps.app.goo.gl/abc123'
+  await dialog.getByLabel('Link Google Maps').fill(short)
+  await dialog.getByLabel('Tọa độ').fill('15.88,108.33')
+  await dialog.getByLabel('Ghi chú riêng').fill('Không in dòng này')
+  await button(p, 'Thêm hoạt động').last().click()
+  await expect(p.getByText('Mở trên Google Maps')).toHaveAttribute('href', short)
+  await expect(p.getByText('Chỉ đường', { exact: true })).toHaveAttribute(
+    'href',
+    /destination=15.88%2C108.33/,
+  )
+  expect((await p.request.put(uri, { data: old, headers })).status()).toBe(409)
+  await p.emulateMedia({ media: 'print' })
+  await expect(p.locator('.print')).toBeVisible()
+  await expect(p.getByText('Không in dòng này')).toBeHidden()
+  expect((await p.pdf({ format: 'A4' })).length).toBeGreaterThan(2000)
+})
+
+test('thả Ga sau khách sạn hiển thị ngay 14:45 trong lúc API chờ và lưu qua reload', async ({
+  page: p,
+}) => {
+  const id = await sample(p)
+  const uri = '/api/trips/' + id
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await p.route(uri, async (route) => {
+    if (route.request().method() === 'PUT') await waiting
+    await route.continue()
+  })
+  const ga = p.locator('.activity').filter({ hasText: 'Ga Đà Lạt' })
+  const hotel = p.locator('.activity').filter({ hasText: 'Khách sạn Dalat Palace' })
+  await ga.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const a = await ga.locator('.handle').boundingBox()
+  const b = await hotel.locator('.eventTitle').boundingBox()
+  const sending = p.waitForRequest((r) => r.url().endsWith(uri) && r.method() === 'PUT')
+  await p.mouse.move(a!.x + 15, a!.y + 15)
+  await p.mouse.down()
+  await p.mouse.move(b!.x + 10, b!.y + 10, { steps: 25 })
+  await expect(ga).toHaveClass(/drag/)
+  await p.mouse.up()
+  const verify = async () => {
+    await expect(p.locator('.eventTitle').nth(3)).toHaveText('Ga Đà Lạt')
+    await expect(ga.locator('.when b')).toHaveText('14:45')
+    await expect(ga.locator('.when small')).toHaveText('15:40')
+    await expect(ga.locator('.alerts')).toHaveCount(0)
+    await expect(hotel.locator('.when b')).toHaveText('14:00')
+  }
+  try {
+    const request = await sending
+    expect(request.postDataJSON().days[0].items[3].start).toEqual('14:45')
+    await verify()
+    await expect(p.getByText('Đang lưu…')).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(ga.locator('.handle')).toBeEnabled()
+  await verify()
+  const saved = await (await p.request.get(uri)).json()
+  expect(saved.days[0].items[3]).toMatchObject({ name: 'Ga Đà Lạt', start: '14:45' })
+  await p.reload()
+  await verify()
+})
+test('360 px · nút chuyển vị trí hoàn tác cả thứ tự và giờ khi API lỗi', async ({ page: p }) => {
+  await p.setViewportSize({ width: 360, height: 780 })
+  const id = await sample(p)
+  const uri = '/api/trips/' + id
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await p.route(
+    uri,
+    async (route) => {
+      await waiting
+      await route.fulfill({ status: 503, json: { error: 'Không lưu được vị trí' } })
+    },
+    { times: 1 },
+  )
+  await button(p, 'Tùy chọn hoạt động').nth(2).click()
+  await button(p, 'Chuyển xuống').click()
+  try {
+    await expect(p.locator('.eventTitle').nth(3)).toHaveText('Ga Đà Lạt')
+    await expect(p.locator('.when b').nth(3)).toHaveText('14:45')
+  } finally {
+    release()
+  }
+  await expect(p.locator('.toast.fail')).toContainText('Không lưu được vị trí')
+  await expect(p.locator('.eventTitle').nth(2)).toHaveText('Ga Đà Lạt')
+  await expect(p.locator('.when b').nth(2)).toHaveText('10:30')
+  await fits(p)
+})
+
+test('lịch cũ đã lưu sai giờ có thể sửa riêng giờ ga mà vẫn giữ lịch chợ', async ({ page: p }) => {
+  const id = await sample(p)
+  const uri = '/api/trips/' + id
+  const trip = await (await p.request.get(uri)).json()
+  const items = trip.days[0].items
+  items.splice(3, 0, items.splice(2, 1)[0])
+  expect((await p.request.put(uri, { headers, data: trip })).ok()).toBe(true)
+  await p.reload()
+  await expect(p.locator('.activity .alerts').filter({ hasText: 'Trễ 255 phút' })).toBeVisible()
+  await expect(button(p, 'Dùng giờ đến 09:10')).toHaveCount(0)
+  await button(p, 'Dùng giờ đến 14:45').click()
+  await expect(p.locator('.when b').nth(3)).toHaveText('14:45')
+  await expect(p.locator('.handle').first()).toBeEnabled()
+  await p.reload()
+  await expect(p.locator('.when b')).toHaveText(['08:00', '09:00', '14:00', '14:45', '18:00'])
+  await expect(p.locator('.activity .alerts')).toHaveCount(1)
+})
+
+test('shadcn · chọn thời gian bằng bàn phím, đổi múi giờ và lưu', async ({ page: p }) => {
+  await p.goto('/')
+  await button(p, 'Tạo chuyến đi đến Đà Lạt').click()
+  const length = p.getByRole('combobox', { name: 'Thời gian' })
+  await length.press('Enter')
+  await expect(p.getByRole('option')).toHaveCount(5)
+  await expect(p.getByRole('option', { name: 'Trong ngày' })).toBeFocused()
+  await p.keyboard.press('ArrowDown')
+  await expect(p.getByRole('option', { name: '2 ngày 1 đêm' })).toBeFocused()
+  await p.keyboard.press('Enter')
+  await expect(length).toHaveText('2 ngày 1 đêm')
+  await p.getByRole('combobox', { name: 'Múi giờ' }).click()
+  await p.getByPlaceholder('Tìm múi giờ…').fill('Tokyo')
+  await p.getByRole('option', { name: 'Asia/Tokyo' }).click()
+  await p.getByRole('dialog').getByRole('button', { name: 'Tạo chuyến đi' }).click()
+  await expect(p.locator('.days button')).toHaveCount(2)
+  await p.reload()
+  await expect(p.locator('.details')).toContainText('Asia/Tokyo')
+})
+test('shadcn · đổi loại, chuyển ngày và chọn hoạt động liên kết', async ({ page: p }) => {
+  await p.setViewportSize({ width: 360, height: 780 })
+  await sample(p)
+  const choose = async (label: string, option: string | RegExp) => {
+    await p.getByRole('combobox', { name: label }).click()
+    await p.getByRole('option', { name: option }).click()
+  }
+  await button(p, 'Tùy chọn hoạt động').nth(2).click()
+  await button(p, 'Chỉnh sửa').click()
+  await choose('Loại hoạt động', 'Tự do')
+  await button(p, 'Lưu thay đổi').click()
+  await expect(p.locator('.tag').nth(2)).toHaveText('Tự do')
+  await button(p, 'Tùy chọn hoạt động').nth(2).click()
+  await choose('Chuyển ngày', /Ngày 2/)
+  await expect(p.locator('.eventTitle').last()).toContainText('Ga Đà Lạt')
+  await expect(p.locator('.handle').first()).toBeEnabled()
+  await button(p, 'Chi phí').click()
+  await button(p, 'Thêm khoản').click()
+  await choose('Hoạt động liên kết', /Ga Đà Lạt/)
+  await choose('Danh mục', 'Di chuyển')
+  await p.getByLabel('Thực tế (₫)').fill('50000')
+  await button(p, 'Lưu thay đổi').click()
+  await expect(p.getByText('Di chuyển · Ga Đà Lạt')).toBeVisible()
+  await fits(p)
+})
