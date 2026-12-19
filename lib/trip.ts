@@ -9,7 +9,15 @@ export const destinations = [
   { name: 'Ninh Bình', image: '/images/ninhbinh.webp', description: 'Non nước Tràng An' },
   { name: 'Phú Quốc', image: '/images/phuquoc.webp', description: 'Đảo ngọc miền Nam' },
 ]
-export const types = ['Tham quan', 'Ăn uống', 'Di chuyển', 'Nhận phòng', 'Trả phòng', 'Tự do'] as const
+export const types = [
+  'Tham quan',
+  'Ăn uống',
+  'Di chuyển',
+  'Nhận phòng',
+  'Trả phòng',
+  'Tự do',
+  'Mua sắm',
+] as const
 export const categories = ['Tham quan', 'Ăn uống', 'Di chuyển', 'Lưu trú', 'Mua sắm', 'Khác'] as const
 export const categoryOf = (type: Activity['type']): (typeof categories)[number] => {
   if (type === 'Nhận phòng' || type === 'Trả phòng') return 'Lưu trú'

@@ -58,6 +58,19 @@ test('từ chối bản sao sai và chi phí không nguyên', () => {
   expect(tripSchema.safeParse({ ...t, groups: [...t.groups, ...t.groups] }).success).toBe(false)
 })
 
+test('nhập JSON giữ loại Mua sắm và tính chi phí đúng danh mục', () => {
+  const trip = demo()
+  const market = trip.days[0].items.find((a) => a.name === 'Chợ Đà Lạt')!
+  market.type = 'Mua sắm'
+  const imported = backupSchema.parse({ version: 1, trip }).trip
+  expect(imported.days[0].items).toContainEqual(market)
+  expect(totals(imported).breakdown).toContainEqual({
+    category: 'Mua sắm',
+    planned: market.cost,
+    actual: 0,
+  })
+})
+
 test('chuyển lên hoặc xuống giữ giờ từng mục và chỉ tính lại cảnh báo', () => {
   const { days } = demo()
   for (const [from, to] of [

@@ -32,6 +32,8 @@ import {
   Utensils,
   BedDouble,
   Sun,
+  ShoppingBag,
+  type LucideIcon,
   LogOut,
   CalendarArrowUp,
   ArrowRight,
@@ -78,7 +80,15 @@ const locateDrop: CollisionDetection = (args) => {
   }
   return pointerWithin(args).filter((x) => !String(x.id).startsWith('day'))
 }
-const icons = [Camera, Utensils, Car, BedDouble, LogOut, Sun]
+const icons: Record<Activity['type'], LucideIcon> = {
+  'Tham quan': Camera,
+  'Ăn uống': Utensils,
+  'Di chuyển': Car,
+  'Nhận phòng': BedDouble,
+  'Trả phòng': LogOut,
+  'Tự do': Sun,
+  'Mua sắm': ShoppingBag,
+}
 function Day({
   day,
   i,
@@ -166,7 +176,7 @@ function Card({
     // dnd-kit displaces neighbours while dragging. The list settles after the drop.
     animateLayoutChanges: () => false,
   })
-  const Icon = icons[types.indexOf(a.type)]
+  const Icon = icons[a.type]
   return (
     <article
       ref={setNodeRef}
